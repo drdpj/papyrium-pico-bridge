@@ -80,7 +80,7 @@ int main(int argc, char **argv) {
 
     int ok = saw_papyrium_query &&
              (expect_found ? (s == DISCOVERY_FOUND && discovery_port() == 9100 &&
-                              ip4_addr_get_u32(ip_2_ip4(discovery_addr())) == PP_HTONL(0xc0000202))
+                              ip4_addr_get_u32(ip_2_ip4(discovery_addr())) == ipaddr_addr(argv[3]))
                            : s == DISCOVERY_SEARCHING);
     printf("%s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;

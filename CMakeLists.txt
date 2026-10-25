@@ -17,7 +17,6 @@ set(WIFI_SSID      "" CACHE STRING "WiFi network name")
 set(WIFI_PASSWORD  "" CACHE STRING "WiFi password (empty for an open network)")
 set(PAPYRIUM_HOST  "" CACHE STRING "Fixed server hostname or IP; empty = discover via mDNS")
 set(PAPYRIUM_PORT  "9100" CACHE STRING "Server port when PAPYRIUM_HOST is set")
-set(PAPYRIUM_SERVICE  "_papyrium" CACHE STRING "DNS-SD service type to browse (without ._tcp)")
 set(PAPYRIUM_INSTANCE "" CACHE STRING "Only use a server whose DNS-SD instance name matches; empty = first found")
 set(BRIDGE_HOSTNAME   "papyrium-bridge" CACHE STRING "The bridge's own mDNS hostname (.local)")
 
@@ -46,7 +45,6 @@ target_compile_definitions(papyrium_pico_bridge PRIVATE
     WIFI_PASSWORD="${WIFI_PASSWORD}"
     PAPYRIUM_HOST="${PAPYRIUM_HOST}"
     PAPYRIUM_PORT=${PAPYRIUM_PORT}
-    PAPYRIUM_SERVICE="${PAPYRIUM_SERVICE}"
     PAPYRIUM_INSTANCE="${PAPYRIUM_INSTANCE}"
     BRIDGE_HOSTNAME="${BRIDGE_HOSTNAME}"
 )

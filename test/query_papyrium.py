@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Send the same mDNS query the bridge sends and show what comes back.
 
-The bridge sends a PTR query for _papyrium._tcp.local and expects the SRV
+The bridge sends PTR queries for _papyrium._sub._pdl-datastream._tcp.local,
+_pdl-datastream._tcp.local and _papyrium._tcp.local, and expects the SRV
 record (port + target host) and the target's A record in the same response,
 as the additional records RFC 6763 section 12 recommends. Run this on the
 LAN to check a server's advertisement before suspecting the Pico.
@@ -19,9 +20,10 @@ import time
 from zeroconf import const
 from zeroconf._protocol.incoming import DNSIncoming
 from zeroconf._protocol.outgoing import DNSOutgoing
-from zeroconf._dns import DNSQuestion, DNSAddress, DNSPointer, DNSService
+from zeroconf._dns import DNSQuestion, DNSAddress, DNSPointer, DNSService, DNSText
 
-SERVICE = "_papyrium._tcp.local."
+SERVICES = ["_papyrium._sub._pdl-datastream._tcp.local.", "_pdl-datastream._tcp.local.",
+            "_papyrium._tcp.local."]
 GROUP, PORT = "224.0.0.251", 5353
 
 
@@ -31,7 +33,8 @@ def main() -> int:
     args = parser.parse_args()
 
     out = DNSOutgoing(const._FLAGS_QR_QUERY)
-    out.add_question(DNSQuestion(SERVICE, const._TYPE_PTR, const._CLASS_IN))
+    for service in SERVICES:
+        out.add_question(DNSQuestion(service, const._TYPE_PTR, const._CLASS_IN))
     query = out.packets()[0]
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
@@ -53,7 +56,7 @@ def main() -> int:
         if not msg.is_response():
             continue
         records = msg.answers()
-        if not any(isinstance(r, DNSPointer) and r.name.lower() == SERVICE for r in records):
+        if not any(isinstance(r, DNSPointer) and r.name.lower() in SERVICES for r in records):
             continue
         if args.save and not found:
             open(args.save, "wb").write(data)
@@ -63,7 +66,12 @@ def main() -> int:
         addresses = {r.name.lower(): socket.inet_ntoa(r.address)
                      for r in records if isinstance(r, DNSAddress) and len(r.address) == 4}
         for srv in (r for r in records if isinstance(r, DNSService)):
-            instance = srv.name[: -len(SERVICE) - 1]
+            instance = srv.name.split("._")[0]
+            texts = b" ".join(r.text for r in records if isinstance(r, DNSText) and r.name == srv.name)
+            if srv.name.lower().endswith("_pdl-datastream._tcp.local.") and \
+                    b"papyrium" not in texts.lower() and "papyrium" not in instance.lower():
+                print(f"\"{instance}\" is an ordinary printer: the bridge ignores it")
+                continue
             ip = addresses.get(srv.server.lower())
             if ip:
                 print(f"OK: \"{instance}\" -> {ip}:{srv.port}")

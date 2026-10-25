@@ -45,7 +45,7 @@
 #define LWIP_MDNS_RESPONDER         1
 #define LWIP_MDNS_SEARCH            1
 #define MDNS_MAX_SERVICES           1
-#define MDNS_MAX_REQUESTS           2
+#define MDNS_MAX_REQUESTS           3          // one per browsed service type
 #define LWIP_NUM_NETIF_CLIENT_DATA  1
 #define LWIP_DNS_SUPPORT_MDNS_QUERIES 1        // dns_gethostbyname("x.local")
 #define MEMP_NUM_UDP_PCB            6

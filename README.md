@@ -26,10 +26,8 @@ renders the output as PNG and PDF.
   is data and closes after 15 s idle. Papyrium doesn't end a job on
   disconnect, and short connections keep its single input free for other
   clients such as Beebium.
-* **Discovery.** The bridge browses DNS-SD for `_papyrium._tcp` and uses the
-  first server that answers, or only a named one. It uses its own service type
-  instead of the standard `_pdl-datastream._tcp` (port 9100) so that it can
-  never pick up a real network printer by mistake. A fixed host can be set at
+* **Discovery.** The bridge looks for the server over mDNS/DNS-SD (see
+  [Finding the server](#finding-the-server)). A fixed host can be set at
   build time instead.
 
 ## Hardware
@@ -79,8 +77,7 @@ Options (all `-D…`):
 | `WIFI_SSID`, `WIFI_PASSWORD` | —         | WPA2; empty password = open network |
 | `PAPYRIUM_HOST`     | *(empty)*          | Skip discovery: an IP, a DNS name, or `name.local` |
 | `PAPYRIUM_PORT`     | `9100`             | Port used with `PAPYRIUM_HOST` |
-| `PAPYRIUM_INSTANCE` | *(empty)*          | Use only the server advertised under this name |
-| `PAPYRIUM_SERVICE`  | `_papyrium`        | DNS-SD service type browsed |
+| `PAPYRIUM_INSTANCE` | *(empty)*          | Use only the server advertised under this instance name |
 | `BRIDGE_HOSTNAME`   | `papyrium-bridge`  | The bridge answers to `papyrium-bridge.local` |
 
 ## Server side
@@ -91,17 +88,45 @@ Papyrium listens on `localhost` by default, so make it listen on the LAN:
 uv run papyrium serve -T host=0.0.0.0 -M auto-line-feed=yes
 ```
 
-Then advertise it, by one of these:
+Then advertise it (until Papyrium advertises itself), by one of these:
 
 * **Linux with avahi:** `sudo cp server/papyrium.service /etc/avahi/services/`
 * **Any OS:** `pip install zeroconf`, then either run
   `python server/papyrium-advertise.py` alongside Papyrium, or let it run
   Papyrium and advertise only while it's up:
   `python server/papyrium-advertise.py -- uv run papyrium serve -T host=0.0.0.0`
-* **macOS one-liner:** `dns-sd -R "Papyrium" _papyrium._tcp local 9100`
+* **macOS one-liner:**
+  `dns-sd -R "Epson FX-80 (Papyrium)" _pdl-datastream._tcp,_papyrium local 9100 ty="Epson FX-80 (Papyrium)"`
 
 Check what the bridge will see with `python test/query_papyrium.py`, which
-sends the same mDNS query.
+sends the same mDNS queries.
+
+### Finding the server
+
+A Papyrium server is a raw port-9100 printer, so it is advertised like one:
+`_pdl-datastream._tcp` (Apple's Bonjour Printing spec), where it shows up in
+printer browsers alongside real printers. The bridge must never pick a real
+printer by mistake and send it ESC/P, so it browses three ways at once and
+takes the first acceptable answer:
+
+| Browse | Accepted when |
+|--------|---------------|
+| `_papyrium._sub._pdl-datastream._tcp` (DNS-SD subtype) | always: only Papyrium registers this subtype |
+| `_pdl-datastream._tcp` | the instance name or a TXT value contains "papyrium"; other printers are ignored |
+| `_papyrium._tcp` | always (older advertisements) |
+
+`PAPYRIUM_INSTANCE` narrows any of these to one named server.
+
+**For Papyrium's own advertising**, the bridge needs either of these, and
+ideally both:
+
+* register the `_papyrium` subtype alongside `_pdl-datastream._tcp`
+  (python-zeroconf: pass `_papyrium._sub._pdl-datastream._tcp.local.` as the
+  `ServiceInfo` type; avahi: `<subtype>`; Bonjour: `_pdl-datastream._tcp,_papyrium`);
+* put "Papyrium" in a TXT value. `ty=Epson FX-80 (Papyrium)` and
+  `product=(Epson FX-80)` follow the Bonjour Printing spec.
+
+`server/papyrium-advertise.py` is a working reference for exactly this.
 
 Raise `--idle-timeout` if a program pauses for more than 5 s mid-printout.
 Otherwise Papyrium splits it into two jobs.
@@ -138,9 +163,14 @@ cd papyrium && git apply /path/to/papyrium-raw-tcp-keepalive.patch
   arrives once and in order, including across a 3 ms stall with the FIFO full,
   and that the ACK pulse is 4–6 µs.
 * `test/host/build_and_run.sh` (needs `PICO_SDK_PATH`) builds the real lwIP
-  mDNS code with `src/discovery.c` on the host. It feeds in a response that
-  python-zeroconf sent on the wire (`test/zeroconf_response.bin`) and checks
-  that the server is found, and that an instance-name filter is honoured.
+  mDNS code with `src/discovery.c` on the host and feeds it response packets
+  that python-zeroconf sent on the wire (`test/packets/`, made by
+  `test/capture_responses.py`). It checks that each case is handled:
+  - Papyrium as a printer with the subtype: found.
+  - Papyrium as a printer tagged only in TXT: found.
+  - A real HP printer: ignored.
+  - The older `_papyrium._tcp` type: found.
+  - The instance-name filter: honoured both ways.
 
 ## Not done yet
 

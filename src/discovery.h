@@ -8,8 +8,9 @@
 // Finds the Papyrium server, in order of preference:
 //   1. PAPYRIUM_HOST set at build time: an IP literal, a DNS name, or a
 //      name.local resolved over mDNS.
-//   2. Otherwise browse DNS-SD for PAPYRIUM_SERVICE._tcp (default
-//      _papyrium._tcp), optionally only the instance named PAPYRIUM_INSTANCE.
+//   2. Otherwise browse DNS-SD for a Papyrium server advertised as a printer
+//      (_pdl-datastream._tcp, preferably with a _papyrium subtype) or under
+//      _papyrium._tcp, optionally only the instance named PAPYRIUM_INSTANCE.
 
 typedef enum {
     DISCOVERY_IDLE,

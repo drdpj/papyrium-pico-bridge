@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Advertise a Papyrium server over DNS-SD so the Pico bridge can find it.
 
+It is advertised the way a network printer on port 9100 is
+(_pdl-datastream._tcp, per Apple's Bonjour Printing spec), so it also shows
+up in printer browsers, plus a "_papyrium" subtype that lets the bridge pick
+it out without ever mistaking a real printer for it.
+
 Works on Linux, macOS and Windows (needs `pip install zeroconf`).
 
 Advertise only, while you run Papyrium separately:
@@ -26,7 +31,8 @@ import threading
 
 from zeroconf import IPVersion, ServiceInfo, Zeroconf
 
-SERVICE_TYPE = "_papyrium._tcp.local."
+SERVICE_TYPE = "_pdl-datastream._tcp.local."
+SUBTYPE = f"_papyrium._sub.{SERVICE_TYPE}"
 
 
 def lan_addresses() -> list[str]:
@@ -45,6 +51,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--name", default=f"Papyrium on {socket.gethostname().split('.')[0]}",
                         help="DNS-SD instance name (default: %(default)s)")
+    parser.add_argument("--model", default="Epson FX-80", help="printer model shown in TXT ty= (default: %(default)s)")
     parser.add_argument("--port", type=int, default=9100, help="Papyrium's TCP port (default: %(default)s)")
     parser.add_argument("--address", action="append",
                         help="address to advertise (repeatable; default: all LAN IPv4 addresses)")
@@ -60,12 +67,18 @@ def main() -> int:
 
     host = socket.gethostname().split(".")[0]
     info = ServiceInfo(
-        SERVICE_TYPE,
+        SUBTYPE,
         f"{args.name}.{SERVICE_TYPE}",
         port=args.port,
         parsed_addresses=addresses,
         server=f"{host}.local.",
-        properties={"txtvers": "1"},
+        properties={
+            "txtvers": "1",
+            "qtotal": "1",
+            "ty": f"{args.model} (Papyrium)",
+            "product": f"({args.model})",
+            "note": "Papyrium virtual printer",
+        },
     )
 
     zc = Zeroconf(ip_version=IPVersion.V4Only)

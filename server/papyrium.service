@@ -1,7 +1,9 @@
 <?xml version="1.0" standalone='no'?>
 <!DOCTYPE service-group SYSTEM "avahi-service.dtd">
 <!--
-  Advertise a Papyrium server to the Pico bridge over DNS-SD (Linux, avahi).
+  Advertise a Papyrium server over DNS-SD (Linux, avahi), the way a raw
+  port-9100 network printer is advertised, plus a _papyrium subtype so the
+  Pico bridge can tell it from a real printer.
 
     sudo cp papyrium.service /etc/avahi/services/
 
@@ -13,9 +15,15 @@
   running. Use papyrium-advertise.py if you want it tied to the process.
 -->
 <service-group>
-  <name replace-wildcards="yes">Papyrium on %h</name>
+  <name replace-wildcards="yes">Epson FX-80 (Papyrium on %h)</name>
   <service>
-    <type>_papyrium._tcp</type>
+    <type>_pdl-datastream._tcp</type>
+    <subtype>_papyrium._sub._pdl-datastream._tcp</subtype>
     <port>9100</port>
+    <txt-record>txtvers=1</txt-record>
+    <txt-record>qtotal=1</txt-record>
+    <txt-record>ty=Epson FX-80 (Papyrium)</txt-record>
+    <txt-record>product=(Epson FX-80)</txt-record>
+    <txt-record>note=Papyrium virtual printer</txt-record>
   </service>
 </service-group>

@@ -16,21 +16,48 @@ static ip_addr_t found_addr;
 static uint16_t found_port;
 static char found_name[160];
 
-static bool search_active;
-static uint8_t search_id;
-static bool dns_pending;
 static uint32_t last_attempt_ms;
 static bool attempt_due;
+static bool dns_pending;
 
-// Answers gathered from one mDNS response packet. Responders such as avahi
-// put the SRV, TXT and A records in the additional section of the PTR
-// answer, so a single packet normally carries everything we need.
+// What the bridge browses for. A Papyrium server may advertise itself:
+//   * as an ordinary raw-port printer (_pdl-datastream._tcp, port 9100) with
+//     a "_papyrium" DNS-SD subtype, which picks out Papyrium exactly;
+//   * as an ordinary raw-port printer without the subtype, in which case it
+//     is accepted only if its instance name or a TXT value mentions
+//     "papyrium", so the bridge never sends ESC/P to a real network printer;
+//   * under the bridge's own _papyrium._tcp type (papyrium-advertise.py,
+//     papyrium.service).
+typedef struct {
+    const char *service;        // passed to mdns_search_service, without ._tcp
+    bool needs_papyrium_tag;
+} browse_t;
+
+static const browse_t browses[] = {
+    {"_papyrium._sub._pdl-datastream", false},
+    {"_pdl-datastream", true},
+    {"_papyrium", false},
+};
+#define N_BROWSES (sizeof browses / sizeof browses[0])
+static bool search_active[N_BROWSES];
+static uint8_t search_id[N_BROWSES];
+
+// Records gathered from one mDNS response packet. Responders put the SRV,
+// TXT and A records in the additional section of the PTR answer, so one
+// packet normally carries everything. A host may advertise several services.
+#define MAX_SERVICES 4
 #define MAX_A_RECORDS 4
-static struct {
+typedef struct {
+    struct mdns_domain name;    // instance._pdl-datastream._tcp.local
     bool have_srv;
+    bool tagged;                // TXT mentions papyrium
     uint16_t port;
     struct mdns_domain target;
-    char instance[64];
+} service_rec_t;
+
+static struct {
+    int n_svc;
+    service_rec_t svc[MAX_SERVICES];
     int n_a;
     struct {
         struct mdns_domain host;
@@ -71,15 +98,21 @@ static bool domain_equal(const struct mdns_domain *a, const struct mdns_domain *
 
 // ---- Result handling -----------------------------------------------------
 
+static void stop_searches(void) {
+    for (size_t i = 0; i < N_BROWSES; i++) {
+        if (search_active[i]) {
+            mdns_search_stop(search_id[i]);
+            search_active[i] = false;
+        }
+    }
+}
+
 static void set_found(const ip_addr_t *addr, uint16_t port, const char *name) {
     ip_addr_copy(found_addr, *addr);
     found_port = port;
     snprintf(found_name, sizeof found_name, "%s (%s:%u)", name, ipaddr_ntoa(addr), port);
     state = DISCOVERY_FOUND;
-    if (search_active) {
-        mdns_search_stop(search_id);
-        search_active = false;
-    }
+    stop_searches();
     printf("discovery: found %s\n", found_name);
 }
 
@@ -106,28 +139,83 @@ static void resolve_hostname(const char *host, uint16_t port) {
     }
 }
 
+static service_rec_t *service_for(const struct mdns_domain *name) {
+    for (int i = 0; i < pkt.n_svc; i++)
+        if (domain_equal(&pkt.svc[i].name, name)) return &pkt.svc[i];
+    if (pkt.n_svc == MAX_SERVICES) return NULL;
+    service_rec_t *s = &pkt.svc[pkt.n_svc++];
+    memset(s, 0, sizeof *s);
+    s->name = *name;
+    return s;
+}
+
+static bool mentions_papyrium(const uint8_t *p, size_t len) {
+    static const char word[] = "papyrium";
+    for (size_t i = 0; i + 8 <= len; i++) {
+        size_t k = 0;
+        while (k < 8 && (p[i + k] | 0x20) == (uint8_t)word[k]) k++;
+        if (k == 8) return true;
+    }
+    return false;
+}
+
+// Pick the first acceptable service in the packet and find its address.
+static void conclude(const browse_t *browse) {
+    for (int i = 0; i < pkt.n_svc; i++) {
+        service_rec_t *s = &pkt.svc[i];
+        if (!s->have_srv) continue;
+        char instance[64];
+        first_label(s->name.name, s->name.length, instance, sizeof instance);
+        if (PAPYRIUM_INSTANCE[0] && strcasecmp(instance, PAPYRIUM_INSTANCE) != 0) {
+            printf("discovery: ignoring \"%s\" (not the configured instance)\n", instance);
+            continue;
+        }
+        if (browse->needs_papyrium_tag && !s->tagged &&
+            !mentions_papyrium((const uint8_t *)instance, strlen(instance))) {
+            printf("discovery: ignoring printer \"%s\" (not Papyrium)\n", instance);
+            continue;
+        }
+        for (int j = 0; j < pkt.n_a; j++) {
+            if (domain_equal(&pkt.a[j].host, &s->target)) {
+                ip_addr_t addr;
+                ip_addr_copy_from_ip4(addr, pkt.a[j].ip);
+                set_found(&addr, s->port, instance);
+                return;
+            }
+        }
+        // No address record in the packet: look the target host up separately.
+        if (!dns_pending) {
+            char host[MDNS_DOMAIN_MAXLEN];
+            domain_to_str(s->target.name, s->target.length, host, sizeof host);
+            printf("discovery: \"%s\" is on %s:%u, resolving\n", instance, host, s->port);
+            resolve_hostname(host, s->port);
+        }
+        return;
+    }
+}
+
 static void mdns_result_cb(struct mdns_answer *answer, const char *varpart, int varlen,
                            int flags, void *arg) {
-    (void)arg;
+    const browse_t *browse = arg;
     if (flags & MDNS_SEARCH_RESULT_FIRST) memset(&pkt, 0, sizeof pkt);
 
     switch (answer->info.type) {
     case DNS_RRTYPE_SRV: {
-        if (pkt.have_srv || varlen <= 6) break;
-        char instance[64];
-        first_label(answer->info.domain.name, answer->info.domain.length, instance, sizeof instance);
-        if (PAPYRIUM_INSTANCE[0] && strcasecmp(instance, PAPYRIUM_INSTANCE) != 0) {
-            printf("discovery: ignoring \"%s\"\n", instance);
-            break;
-        }
+        if (varlen <= 6) break;
+        service_rec_t *s = service_for(&answer->info.domain);
+        if (!s || s->have_srv) break;
         const uint8_t *v = (const uint8_t *)varpart;
-        pkt.port = (uint16_t)((v[4] << 8) | v[5]);
+        s->port = (uint16_t)((v[4] << 8) | v[5]);
         uint16_t tlen = (uint16_t)(varlen - 6);
-        if (tlen > sizeof pkt.target.name) tlen = sizeof pkt.target.name;
-        memcpy(pkt.target.name, v + 6, tlen);
-        pkt.target.length = tlen;
-        snprintf(pkt.instance, sizeof pkt.instance, "%s", instance);
-        pkt.have_srv = true;
+        if (tlen > sizeof s->target.name) tlen = sizeof s->target.name;
+        memcpy(s->target.name, v + 6, tlen);
+        s->target.length = tlen;
+        s->have_srv = true;
+        break;
+    }
+    case DNS_RRTYPE_TXT: {
+        service_rec_t *s = service_for(&answer->info.domain);
+        if (s && mentions_papyrium((const uint8_t *)varpart, (size_t)varlen)) s->tagged = true;
         break;
     }
     case DNS_RRTYPE_A:
@@ -141,23 +229,7 @@ static void mdns_result_cb(struct mdns_answer *answer, const char *varpart, int 
         break;
     }
 
-    if (!(flags & MDNS_SEARCH_RESULT_LAST) || !pkt.have_srv || state != DISCOVERY_SEARCHING) return;
-
-    for (int i = 0; i < pkt.n_a; i++) {
-        if (domain_equal(&pkt.a[i].host, &pkt.target)) {
-            ip_addr_t addr;
-            ip_addr_copy_from_ip4(addr, pkt.a[i].ip);
-            set_found(&addr, pkt.port, pkt.instance);
-            return;
-        }
-    }
-    // No address record in the packet: look the target host up separately.
-    if (!dns_pending) {
-        char host[MDNS_DOMAIN_MAXLEN];
-        domain_to_str(pkt.target.name, pkt.target.length, host, sizeof host);
-        printf("discovery: \"%s\" is on %s:%u, resolving\n", pkt.instance, host, pkt.port);
-        resolve_hostname(host, pkt.port);
-    }
+    if ((flags & MDNS_SEARCH_RESULT_LAST) && state == DISCOVERY_SEARCHING) conclude(browse);
 }
 
 // ---- Public API ----------------------------------------------------------
@@ -169,10 +241,7 @@ void discovery_init(struct netif *netif) {
 }
 
 void discovery_start(void) {
-    if (search_active) {
-        mdns_search_stop(search_id);
-        search_active = false;
-    }
+    stop_searches();
     state = DISCOVERY_SEARCHING;
     attempt_due = true;
 }
@@ -187,11 +256,13 @@ static void attempt(void) {
         }
         return;
     }
-    if (search_active) mdns_search_stop(search_id);
-    err_t err = mdns_search_service(NULL, PAPYRIUM_SERVICE, DNSSD_PROTO_TCP, the_netif,
-                                    mdns_result_cb, NULL, &search_id);
-    search_active = (err == ERR_OK);
-    if (err != ERR_OK) printf("discovery: mdns search failed (%d)\n", err);
+    stop_searches();
+    for (size_t i = 0; i < N_BROWSES; i++) {
+        err_t err = mdns_search_service(NULL, browses[i].service, DNSSD_PROTO_TCP, the_netif,
+                                        mdns_result_cb, (void *)&browses[i], &search_id[i]);
+        search_active[i] = (err == ERR_OK);
+        if (err != ERR_OK) printf("discovery: mdns search for %s failed (%d)\n", browses[i].service, err);
+    }
 }
 
 void discovery_poll(uint32_t now_ms) {
