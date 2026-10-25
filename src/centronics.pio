@@ -1,0 +1,57 @@
+; Centronics parallel-port receiver (printer side).
+;
+; IN pins:      base = D0; D0..D7 at 0..7, nSTROBE at 8.
+; Side-set pins: base = BUSY; bit 0 = BUSY, bit 1 = nACK.
+;
+; Run at 10 MHz (100 ns/cycle). Each byte:
+;   wait for nSTROBE low, latch D0..D7, raise BUSY, push to the RX FIFO,
+;   wait for nSTROBE high, pulse nACK low for ~5 us, drop BUSY.
+;
+; Flow control comes for free: if the RX FIFO is full, `push block` stalls
+; with BUSY high and no ACK, which is exactly how a busy printer behaves.
+; The CPU stops draining the FIFO when its ring buffer is full.
+
+.program centronics
+.side_set 2
+
+.wrap_target
+    wait 0 pin 8        side 0b10       ; ready: BUSY low, nACK high
+    in pins, 8          side 0b11       ; latch data, BUSY high
+    push block          side 0b11       ; to the CPU (stalls here when full)
+    wait 1 pin 8        side 0b11       ; strobe released
+    set x, 24           side 0b01       ; nACK low
+ack:
+    jmp x-- ack         side 0b01 [1]   ; 25 x 2 cycles = 5 us
+.wrap                                   ; back to ready: nACK high, BUSY low
+
+% c-sdk {
+#include "hardware/clocks.h"
+
+static inline void centronics_program_init(PIO pio, uint sm, uint offset,
+                                           uint pin_d0, uint pin_busy,
+                                           uint32_t pio_hz) {
+    pio_sm_config c = centronics_program_get_default_config(offset);
+
+    // Inputs: D0..D7 + nSTROBE.
+    for (uint i = 0; i < 9; i++) {
+        pio_gpio_init(pio, pin_d0 + i);
+        gpio_pull_up(pin_d0 + i);   // idle-high if the buffer is unpopulated
+    }
+    pio_sm_set_consecutive_pindirs(pio, sm, pin_d0, 9, false);
+    sm_config_set_in_pins(&c, pin_d0);
+    sm_config_set_in_shift(&c, false, false, 32);   // byte lands in bits 7:0
+
+    // Outputs: BUSY, nACK via side-set. Start idle (BUSY low, nACK high).
+    pio_gpio_init(pio, pin_busy);
+    pio_gpio_init(pio, pin_busy + 1);
+    pio_sm_set_pins_with_mask(pio, sm, 2u << pin_busy, 3u << pin_busy);
+    pio_sm_set_consecutive_pindirs(pio, sm, pin_busy, 2, true);
+    sm_config_set_sideset_pins(&c, pin_busy);
+
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);   // 8-deep RX FIFO
+    sm_config_set_clkdiv(&c, (float)clock_get_hz(clk_sys) / (float)pio_hz);
+
+    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_set_enabled(pio, sm, true);
+}
+%}

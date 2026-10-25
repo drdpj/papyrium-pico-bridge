@@ -1,0 +1,21 @@
+<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<!--
+  Advertise a Papyrium server to the Pico bridge over DNS-SD (Linux, avahi).
+
+    sudo cp papyrium.service /etc/avahi/services/
+
+  avahi picks it up immediately. Run Papyrium listening on the LAN:
+
+    uv run papyrium serve -T host=0.0.0.0
+
+  The advertisement is static: it stays up whether or not Papyrium is
+  running. Use papyrium-advertise.py if you want it tied to the process.
+-->
+<service-group>
+  <name replace-wildcards="yes">Papyrium on %h</name>
+  <service>
+    <type>_papyrium._tcp</type>
+    <port>9100</port>
+  </service>
+</service-group>
