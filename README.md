@@ -40,18 +40,43 @@ goes through a 74LVC245 (or '541) powered from 3V3. LVC inputs accept 5 V.
 The outputs can drive TTL inputs directly at 3.3 V, since V_IH is 2.0 V. If
 you have 5 V available and want proper levels, use a 74HCT245 at 5 V.
 
-| Signal  | Dir | Pico GPIO | Centronics 36-pin | Notes |
-|---------|-----|-----------|-------------------|-------|
-| D0–D7   | in  | GP2–GP9   | 2–9               | via 74LVC245 |
-| nSTROBE | in  | GP10      | 1                 | via 74LVC245 |
-| BUSY    | out | GP11      | 11                | PIO side-set |
-| nACK    | out | GP12      | 10                | PIO side-set, 5 µs pulse |
-| SELECT  | out | GP13      | 13                | held high (online) |
-| nERROR  | out | GP14      | 32                | held high (no error) |
-| PE      | —   | —         | 12                | tie to GND (paper present) |
-| GND     |     | GND       | 19–30, 33         | common ground |
+The Pico W and Pico 2 W have the same header pinout, so the wiring is
+identical. "Pin" is the physical pin on the 40-pin header: pin 1 is top left
+with the USB socket at the top, numbered down the left side (1–20), then up
+the right (21–40).
 
-GP0/GP1 carry the debug UART (115200 baud); there is also USB serial.
+| Signal  | Dir | GPIO | Pico W / Pico 2 W pin | Centronics 36-pin | Notes |
+|---------|-----|------|-----------------------|-------------------|-------|
+| D0      | in  | GP2  | 4                     | 2                 | via 74LVC245 |
+| D1      | in  | GP3  | 5                     | 3                 | via 74LVC245 |
+| D2      | in  | GP4  | 6                     | 4                 | via 74LVC245 |
+| D3      | in  | GP5  | 7                     | 5                 | via 74LVC245 |
+| D4      | in  | GP6  | 9                     | 6                 | via 74LVC245 |
+| D5      | in  | GP7  | 10                    | 7                 | via 74LVC245 |
+| D6      | in  | GP8  | 11                    | 8                 | via 74LVC245 |
+| D7      | in  | GP9  | 12                    | 9                 | via 74LVC245 |
+| nSTROBE | in  | GP10 | 14                    | 1                 | via 74LVC245 |
+| BUSY    | out | GP11 | 15                    | 11                | PIO side-set |
+| nACK    | out | GP12 | 16                    | 10                | PIO side-set, 5 µs pulse |
+| SELECT  | out | GP13 | 17                    | 13                | held high (online) |
+| nERROR  | out | GP14 | 19                    | 32                | held high (no error) |
+| PE      | —   | —    | —                     | 12                | tie to GND (paper present) |
+| GND     |     | GND  | 3, 8, 13, 18 (any)    | 19–30, 33         | common ground |
+| 3V3     |     | 3V3(OUT) | 36                | —                 | powers the 74LVC245 (VCC); not to the cable |
+
+Other useful pins:
+
+| Function | GPIO | Pin |
+|----------|------|-----|
+| Debug UART TX (115200 baud) | GP0 | 1 |
+| Debug UART RX | GP1 | 2 |
+| VBUS (5 V when powered from USB) | — | 40 |
+| VSYS (power in, 1.8–5.5 V, if not powered from USB) | — | 39 |
+
+Everything on the parallel side, grounds included, is on the left-hand row
+(pins 1–20), apart from 3V3(OUT) for the buffer.
+
+The setup console runs on USB serial and on the debug UART.
 Pins are set in `src/config.h`. D0–D7 and nSTROBE must stay consecutive, as
 must BUSY and nACK.
 
