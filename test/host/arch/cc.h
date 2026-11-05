@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Daniel
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #ifndef ARCH_CC_H
 #define ARCH_CC_H
 #include <stdio.h>

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Daniel
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Host test for the setup console and settings storage: the real
 // console.c and settings.c, typed at through a scripted terminal, saving to
 // a fake flash sector.

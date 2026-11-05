@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Daniel
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 /* Host build of the bridge's lwIP configuration, for the discovery test. */
 #ifndef HOST_LWIPOPTS_H
 #define HOST_LWIPOPTS_H

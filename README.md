@@ -84,6 +84,80 @@ With a 36-pin Centronics socket on the bridge, a computer's standard printer
 lead plugs straight in. That includes the BBC Micro's 26-way-IDC-to-Centronics
 lead.
 
+## BBC Micro
+
+The BBC's printer port is a 26-way IDC header under the machine. It carries
+only the strobe, eight data lines, acknowledge and ground. That's all the
+bridge needs, and it has been tested working on a real BBC Micro.
+
+* **Strobe and data.** The MOS writes each byte to PA0–7 of the user VIA,
+  which pulses STB low for about 1 µs (CA2 pulse mode). The data is already
+  stable when STB falls. The bridge samples every 100 ns.
+* **ACK.** The BBC waits for a falling edge on ACK (CA1) before sending the
+  next byte. The bridge's 5 µs nACK pulse provides it.
+* **No BUSY.** The BBC doesn't have one. When the bridge's buffer is full it
+  withholds ACK instead, and the BBC simply waits, as it would for a slow
+  printer. BUSY, SELECT, nERROR and PE are left unconnected.
+
+### Wiring, BBC 26-way to Pico W / Pico 2 W
+
+The odd pins are on one row and the even pins on the other. Pin 1 is
+marked with a triangle on IDC connectors and is at one end of the odd row.
+
+| BBC pin | Signal | GPIO | Pico pin | In series |
+|---------|--------|------|----------|-----------|
+| 1       | STB    | GP10 | 14       | 1–2.2 kΩ |
+| 3       | PA0    | GP2  | 4        | 1–2.2 kΩ |
+| 5       | PA1    | GP3  | 5        | 1–2.2 kΩ |
+| 7       | PA2    | GP4  | 6        | 1–2.2 kΩ |
+| 9       | PA3    | GP5  | 7        | 1–2.2 kΩ |
+| 11      | PA4    | GP6  | 9        | 1–2.2 kΩ |
+| 13      | PA5    | GP7  | 10       | 1–2.2 kΩ |
+| 15      | PA6    | GP8  | 11       | 1–2.2 kΩ |
+| 17      | PA7    | GP9  | 12       | 1–2.2 kΩ |
+| 19      | ACK    | GP12 | 16       | ~1 kΩ |
+| 2–18 even, 20, 22, 24 | 0V | GND | 3, 8, 13, 18 | — |
+| 21, 23, 25, 26 | N/C | — | — | — |
+
+A plain 26-way ribbon from the BBC to a 26-way header on the bridge does the
+whole job, with no Centronics socket. The standard BBC-to-Centronics printer
+lead also works into the 36-pin socket described above.
+
+### Connecting directly, and being careful
+
+The BBC drives its printer port with 5 V TTL.
+
+* **Pico 2 W (RP2350).** Its digital GPIOs are 5 V tolerant, so it can be
+  connected directly, and that's how it was tested. The tolerance only holds
+  **while the Pico is powered** (IOVDD at 3.3 V), though. 5 V on the pins of
+  an unpowered or still-starting Pico can damage it. So:
+  - power the Pico **before** the BBC, and switch the BBC off **first**;
+  - better, fit the series resistors in the table. They limit the current
+    if you get the order wrong, and they make no difference to timing at
+    the BBC's speeds;
+  - or power the Pico from the BBC itself (below), so it's always on when
+    the BBC is.
+* **Pico W (RP2040).** Its GPIOs are not 5 V tolerant even when powered.
+  Use the 74LVC245, as in [Hardware](#hardware), or at the very least the
+  series resistors.
+* **ACK** is an output from the Pico at 3.3 V, which is a solid high for the
+  6522. The ~1 kΩ series resistor protects the pin whether or not the BBC
+  pulls the line up to 5 V.
+
+**Powering from the BBC.** The printer port has no supply, but the User Port
+next to it has +5 V on pins 1 and 3 (0 V on the odd pins 5–19). Feed it
+through a Schottky diode (such as a 1N5817 or BAT54, anode to the BBC) into
+the Pico's VSYS, pin 39. The diode stops the BBC and a USB cable powering
+each other when both are plugged in. A Pico W typically draws under 100 mA,
+which the BBC's 5 V supply has plenty of room for.
+
+### Line feeds
+
+By default the BBC doesn't send line feeds to the printer (`*FX6,10`), so
+lines overprint. Either run `*FX6,0` on the BBC, or start Papyrium with
+`-M auto-line-feed=yes`. `*FX5,1` selects the parallel printer, which is the
+default. `VDU2` (or Ctrl-B) starts printing and `VDU3` (Ctrl-C) stops it.
+
 ## Building
 
 Needs the [Pico SDK](https://github.com/raspberrypi/pico-sdk) 2.x (for
@@ -287,3 +361,31 @@ cd papyrium && git apply /path/to/papyrium-raw-tcp-keepalive.patch
   `ESC @` into the stream.
 * SELECT and nERROR are static. They could signal "offline" to hosts that
   check them, but the buffer covers short outages anyway.
+
+## Licence
+
+Copyright (C) 2026 Daniel.
+
+papyrium-pico-bridge is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version. See [`LICENSE`](LICENSE). Every file says so in an SPDX
+header.
+
+It is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
+A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+The firmware has to be combined with the Pico SDK's CYW43 WiFi driver and
+firmware, which are licensed for use only with Raspberry Pi devices. A GPL
+section 7 additional permission,
+[`LICENSE-EXCEPTION.md`](LICENSE-EXCEPTION.md), allows the combined `.uf2`
+to be distributed. Everything else it links with (the Pico SDK and lwIP,
+both BSD-3-Clause) is GPL-compatible.
+
+Two exceptions:
+
+* `pico_sdk_import.cmake` is copied unchanged from the Pico SDK and keeps
+  its BSD-3-Clause licence.
+* `server/papyrium-raw-tcp-keepalive.patch` is a change to Papyrium, offered
+  under Papyrium's own licence (MIT) so that it can be merged upstream.

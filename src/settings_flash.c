@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Daniel
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission for the CYW43 driver: see LICENSE-EXCEPTION.md
+
 // Settings storage in the last 4 KiB sector of the Pico's flash.
 //
 // The firmware image starts at the bottom of flash and is far smaller than

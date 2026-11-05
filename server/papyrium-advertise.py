@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Daniel
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Advertise a Papyrium server over DNS-SD so the Pico bridge can find it.
 
 Papyrium 0.2.0 and later do this themselves: run `papyrium serve --advertise`

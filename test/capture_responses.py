@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Daniel
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Capture real mDNS responses for the host discovery test.
 
 Registers services with python-zeroconf the way a Papyrium server (or a real

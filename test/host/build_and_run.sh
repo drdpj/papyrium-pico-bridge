@@ -1,4 +1,6 @@
 #!/bin/sh
+# Copyright (C) 2026 Daniel
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Host test: real lwIP mDNS code + the bridge's discovery.c, fed a real
 # python-zeroconf response captured on the wire (../zeroconf_response.bin).
 set -e

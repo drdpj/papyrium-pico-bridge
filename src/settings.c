@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Daniel
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission for the CYW43 driver: see LICENSE-EXCEPTION.md
+
 #include "settings.h"
 
 #include <ctype.h>

@@ -1,3 +1,9 @@
+Enable TCP keepalive on Papyrium's raw TCP transport, so a sender that
+vanishes (power cut, lost WiFi) can't hold the printer's one input for ever.
+
+Offered to Papyrium under its own licence (MIT), so it can be merged
+upstream as is.
+
 diff --git a/src/papyrium/transport/raw_tcp/__init__.py b/src/papyrium/transport/raw_tcp/__init__.py
 index 6371569..8b2ce1c 100644
 --- a/src/papyrium/transport/raw_tcp/__init__.py

@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Daniel
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Feeds a real mDNS response (captured from python-zeroconf) through the
 // real lwIP mDNS code into the bridge's discovery.c.
 #include <stdio.h>

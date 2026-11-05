@@ -1,6 +1,10 @@
 <?xml version="1.0" standalone='no'?>
 <!DOCTYPE service-group SYSTEM "avahi-service.dtd">
 <!--
+  Copyright (C) 2026 Daniel
+  SPDX-License-Identifier: GPL-3.0-or-later
+-->
+<!--
   Advertise a Papyrium server over DNS-SD (Linux, avahi), the way a raw
   port-9100 network printer is advertised, plus a _papyrium subtype so the
   Pico bridge can tell it from a real printer.

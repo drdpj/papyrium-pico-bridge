@@ -1,3 +1,7 @@
+// Copyright (C) 2026 Daniel
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission for the CYW43 driver: see LICENSE-EXCEPTION.md
+
 // Papyrium Pico bridge: a Centronics printer port on a Pico W that forwards
 // every byte to a Papyrium virtual printer over raw TCP.
 

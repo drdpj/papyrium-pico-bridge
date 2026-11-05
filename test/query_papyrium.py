@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Daniel
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Send the same mDNS query the bridge sends and show what comes back.
 
 The bridge sends PTR queries for _papyrium._sub._pdl-datastream._tcp.local,

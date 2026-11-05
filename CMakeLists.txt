@@ -1,3 +1,7 @@
+# Copyright (C) 2026 Daniel
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional permission for the CYW43 driver: see LICENSE-EXCEPTION.md
+
 cmake_minimum_required(VERSION 3.13)
 
 # Default to the Pico W; pass -DPICO_BOARD=pico2_w for a Pico 2 W.

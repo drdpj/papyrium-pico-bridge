@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright (C) 2026 Daniel
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Cycle-level check of the Centronics PIO program against simulated hosts.
 
 Decodes the instruction words pioasm generated (build/centronics.pio.h) and
