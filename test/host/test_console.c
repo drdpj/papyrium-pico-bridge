@@ -46,7 +46,19 @@ void app_settings_changed(bool wifi, bool server) {
     server_changes += server;
 }
 void app_print_status(void) { statuses++; }
-void app_start_scan(void) { scans++; }
+static const char *fake_scan[] = {"Study Network", "BTHub-12AB", "Cafe Free WiFi"};
+static int fake_scan_count;
+bool app_start_scan(void) {
+    scans++;
+    fake_scan_count = 3;    // results arrive "later": see finish_fake_scan()
+    return true;
+}
+int app_scan_count(void) { return fake_scan_count; }
+const char *app_scan_ssid(int i) { return fake_scan[i]; }
+static void finish_fake_scan(void) {
+    for (int i = 0; i < fake_scan_count; i++) printf("  %2d  %s\n", i + 1, fake_scan[i]);
+    console_redraw();
+}
 void app_reboot(void) { reboots++; }
 
 static void type(const char *keys) {
@@ -146,14 +158,43 @@ int main(void) {
 
     // A failed flash write is reported, and nothing claims to be saved.
     flash_fail = true;
-    type("set ssid Garage\rsave\r");
+    type("set ssid Garage\rsave\rshow\r");
     CHECK(settings_source() == SETTINGS_FROM_BUILD);
     flash_fail = false;
+
+    // What went wrong on real hardware: 'scan' at the SSID prompt was taken
+    // as the network name, and a blank password saved without asking.
+    reset_counts();
+    type("wifi\r");
+    type("3\r");                                 // no scan yet: refused
+    CHECK(console_busy() && scans == 0);
+    type("scan\r");
+    CHECK(scans == 1 && console_busy());         // scanned, still asking for the SSID
+    finish_fake_scan();
+    type("7\r");                                 // out of range: asked again
+    CHECK(console_busy());
+    type("2\r");                                 // picks "BTHub-12AB"
+    type("\r");                                  // blank password...
+    CHECK(console_busy());                       // ...must be confirmed
+    type("n\r");                                 // no: asked for the password again
+    CHECK(console_busy());
+    type("hub password\r");
+    CHECK(!console_busy());
+    CHECK(!strcmp(settings_get()->ssid, "BTHub-12AB"));
+    CHECK(!strcmp(settings_get()->password, "hub password"));
+
+    // An open network, confirmed; and a network really called "scan".
+    type("wifi\r\"scan\"\r\ry\r");
+    CHECK(!console_busy());
+    CHECK(!strcmp(settings_get()->ssid, "scan"));
+    CHECK(settings_get()->password[0] == '\0');
+    CHECK(settings_source() == SETTINGS_FROM_FLASH);
 
     // The other commands reach the application.
     reset_counts();
     type("scan\rstatus\rshow\rhelp\rbogus\rreboot\r");
     CHECK(scans == 1 && statuses == 1 && reboots == 1);
+    finish_fake_scan();
 
     printf("\n%s\n", failures ? "FAIL" : "PASS");
     return failures ? 1 : 0;

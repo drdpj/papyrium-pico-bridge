@@ -27,7 +27,7 @@ gcc -Wall -Wextra -Wno-format-truncation -I../../src test_console.c ../../src/co
 /tmp/test_console > /tmp/test_console.out
 tail -1 /tmp/test_console.out
 # Passwords are echoed as stars, never in clear.
-if grep -q "correct horse" /tmp/test_console.out; then echo "FAIL: password echoed"; exit 1; fi
+if grep -qE "correct horse|hub password" /tmp/test_console.out; then echo "FAIL: password echoed"; exit 1; fi
 # After a failed save, 'show' says the settings in use won't survive a restart.
 grep -q "In use (not saved; lost on restart):" /tmp/test_console.out || { echo "FAIL: unsaved label"; exit 1; }
 grep -q "Not changed: network names are at most 32 characters" /tmp/test_console.out || { echo "FAIL: long ssid accepted"; exit 1; }

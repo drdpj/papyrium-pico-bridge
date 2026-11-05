@@ -124,13 +124,15 @@ it):
 ```
 papyrium-pico-bridge setup console. Type 'help' for commands.
 No WiFi network is set: type 'wifi' to choose one.
-bridge> scan
-Scanning...
-   -48 dBm  ch  6  WPA     Study Network
-   -71 dBm  ch 11  WPA     BTHub-12AB
 bridge> wifi
-Set up WiFi ('scan' lists the networks in range; Ctrl-C gives up).
-Network name (SSID): Study Network
+Set up WiFi. Type the network's name, or 'scan' to list the networks in
+range and pick one by number. Ctrl-C gives up.
+Network name (SSID): scan
+Scanning...
+   1   -48 dBm  ch  6  WPA   Study Network
+   2   -71 dBm  ch 11  WPA   BTHub-12AB
+Network name (SSID): 1
+Network: "Study Network"
 Password (blank for an open network): *********************
 Saved.
 Joining "Study Network"; 'status' shows how it's going.
@@ -146,7 +148,7 @@ taking bytes from the parallel port throughout, and they wait in its buffer.
 
 | Command | |
 |---------|-|
-| `wifi` | choose a network and password, then save and connect |
+| `wifi` | choose a network and password, then save and connect. At the network prompt, `scan` lists what's in range and a number picks from the list; put a name in quotes if it really is "scan" or a number. A blank password asks you to confirm it's an open network |
 | `scan` | list nearby networks, strongest first |
 | `status` | WiFi, server, link and printing status |
 | `show` | settings in use (password hidden), and any unsaved edits |

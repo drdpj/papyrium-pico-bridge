@@ -187,21 +187,25 @@ static int scan_cb(void *env, const cyw43_ev_scan_result_t *r) {
     return 0;
 }
 
-void app_start_scan(void) {
+bool app_start_scan(void) {
     if (scanning) {
         printf("Already scanning.\n");
-        return;
+        return false;
     }
     cyw43_wifi_scan_options_t opts = {0};
     n_scan = 0;
     int err = cyw43_wifi_scan(&cyw43_state, &opts, NULL, scan_cb);
     if (err) {
         printf("Couldn't start a scan (%d); try again in a moment.\n", err);
-        return;
+        return false;
     }
     scanning = true;
     printf("Scanning...\n");
+    return true;
 }
+
+int app_scan_count(void) { return scanning ? 0 : n_scan; }
+const char *app_scan_ssid(int i) { return (i >= 0 && i < n_scan) ? scan[i].ssid : ""; }
 
 static void finish_scan(void) {
     scanning = false;
@@ -212,10 +216,9 @@ static void finish_scan(void) {
             scan[j] = scan[j - 1];
             scan[j - 1] = tmp;
         }
-    printf("\n");
     if (!n_scan) printf("No networks found.\n");
     for (int i = 0; i < n_scan; i++)
-        printf("  %4d dBm  ch %2u  %-6s  %s\n", scan[i].rssi, scan[i].channel,
+        printf("  %2d  %4d dBm  ch %2u  %-4s  %s\n", i + 1, scan[i].rssi, scan[i].channel,
                scan[i].secured ? "WPA" : "open", scan[i].ssid);
     console_redraw();
 }

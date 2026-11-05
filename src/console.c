@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "settings.h"
 
@@ -13,6 +14,7 @@ typedef enum {
     MODE_COMMAND,
     MODE_ASK_SSID,
     MODE_ASK_PASSWORD,
+    MODE_CONFIRM_OPEN,      // blank password: really an open network?
 } console_mode_t;
 
 static console_mode_t mode = MODE_COMMAND;
@@ -20,6 +22,7 @@ static char line[CONSOLE_LINE_MAX];
 static size_t len;
 static bool last_was_cr;
 static int escape;          // inside a terminal escape sequence (arrow keys etc.)
+static bool skip_prompt;    // something else will print the prompt (a scan)
 
 // Edits made with `set`, not yet applied or saved.
 static settings_t pending;
@@ -34,6 +37,7 @@ static void prompt(void) {
     case MODE_COMMAND: printf("bridge> "); break;
     case MODE_ASK_SSID: printf("Network name (SSID): "); break;
     case MODE_ASK_PASSWORD: printf("Password (blank for an open network): "); break;
+    case MODE_CONFIRM_OPEN: printf("Join \"%s\" with no password, as an open network? (y/n): ", pending.ssid); break;
     }
     fflush(stdout);
 }
@@ -56,7 +60,7 @@ static void help(void) {
     printf(
         "Commands:\n"
         "  wifi                 choose a WiFi network, then save and connect\n"
-        "  scan                 list nearby networks\n"
+        "  scan                 list nearby networks (then 'wifi' and a number)\n"
         "  status               WiFi, server and printing status\n"
         "  show                 settings in use, and any unsaved edits\n"
         "  set ssid <name>      edit a setting (quote a value to keep leading or\n"
@@ -108,26 +112,9 @@ static void save(void) {
 
 // ---- The `wifi` walkthrough -----------------------------------------------
 
-static void wizard_answer(const char *answer) {
-    if (mode == MODE_ASK_SSID) {
-        const char *why = settings_check_ssid(answer);
-        if (why) {
-            printf("Sorry, %s. (Ctrl-C to give up.)\n", why);
-            return;
-        }
-        if (!dirty) pending = *settings_get();
-        snprintf(pending.ssid, sizeof pending.ssid, "%s", answer);
-        dirty = true;
-        mode = MODE_ASK_PASSWORD;
-        return;
-    }
-    // MODE_ASK_PASSWORD
-    const char *why = settings_check_password(answer);
-    if (why) {
-        printf("Sorry, %s. (Ctrl-C to give up.)\n", why);
-        return;
-    }
-    snprintf(pending.password, sizeof pending.password, "%s", answer);
+static void take_value(const char *src, char *dst, size_t size);
+
+static void wizard_finish(void) {
     mode = MODE_COMMAND;
     char ssid[SETTINGS_SSID_MAX + 1];
     snprintf(ssid, sizeof ssid, "%s", pending.ssid);
@@ -135,8 +122,86 @@ static void wizard_answer(const char *answer) {
     printf("Joining \"%s\"; 'status' shows how it's going.\n", ssid);
 }
 
+static bool all_digits(const char *s) {
+    if (!*s) return false;
+    for (; *s; s++)
+        if (!isdigit((unsigned char)*s)) return false;
+    return true;
+}
+
+static void wizard_ssid(const char *answer) {
+    char ssid[CONSOLE_LINE_MAX];
+    size_t n = strlen(answer);
+    bool quoted = n >= 2 && answer[0] == '"' && answer[n - 1] == '"';
+
+    if (!quoted && !strcasecmp(answer, "scan")) {
+        if (app_start_scan()) skip_prompt = true;   // the list ends with the prompt
+        return;
+    }
+    if (!quoted && all_digits(answer)) {
+        int pick = atoi(answer);
+        if (app_scan_count() == 0) {
+            printf("Type 'scan' first to list the networks, then pick one by number.\n"
+                   "(For a network really called \"%s\", type it in quotes.)\n", answer);
+            return;
+        }
+        if (pick < 1 || pick > app_scan_count()) {
+            printf("There's no network %d; pick 1 to %d, or 'scan' again.\n", pick, app_scan_count());
+            return;
+        }
+        snprintf(ssid, sizeof ssid, "%s", app_scan_ssid(pick - 1));
+    } else {
+        take_value(answer, ssid, sizeof ssid);
+    }
+
+    const char *why = settings_check_ssid(ssid);
+    if (why) {
+        printf("Sorry, %s. Type a network name, or 'scan'. (Ctrl-C to give up.)\n", why);
+        return;
+    }
+    if (!dirty) pending = *settings_get();
+    snprintf(pending.ssid, sizeof pending.ssid, "%s", ssid);
+    dirty = true;
+    printf("Network: \"%s\"\n", pending.ssid);
+    mode = MODE_ASK_PASSWORD;
+}
+
+static void wizard_password(const char *answer) {
+    const char *why = settings_check_password(answer);
+    if (why) {
+        printf("Sorry, %s. (Ctrl-C to give up.)\n", why);
+        return;
+    }
+    snprintf(pending.password, sizeof pending.password, "%s", answer);
+    if (!answer[0]) {
+        mode = MODE_CONFIRM_OPEN;
+        return;
+    }
+    wizard_finish();
+}
+
+static void wizard_confirm_open(const char *answer) {
+    if (answer[0] == 'y' || answer[0] == 'Y') {
+        wizard_finish();
+    } else if (answer[0] == 'n' || answer[0] == 'N') {
+        mode = MODE_ASK_PASSWORD;
+    } else {
+        printf("Please answer y or n.\n");
+    }
+}
+
+static void wizard_answer(const char *answer) {
+    switch (mode) {
+    case MODE_ASK_SSID: wizard_ssid(answer); break;
+    case MODE_ASK_PASSWORD: wizard_password(answer); break;
+    case MODE_CONFIRM_OPEN: wizard_confirm_open(answer); break;
+    default: break;
+    }
+}
+
 static void wizard_start(void) {
-    printf("Set up WiFi ('scan' lists the networks in range; Ctrl-C gives up).\n");
+    printf("Set up WiFi. Type the network's name, or 'scan' to list the networks in\n"
+           "range and pick one by number. Ctrl-C gives up.\n");
     mode = MODE_ASK_SSID;
 }
 
@@ -226,7 +291,7 @@ static void run_command(char *cmd) {
     } else if (!strcmp(cmd, "wifi")) {
         wizard_start();
     } else if (!strcmp(cmd, "scan")) {
-        app_start_scan();
+        if (app_start_scan()) skip_prompt = true;
     } else if (!strcmp(cmd, "status")) {
         app_print_status();
     } else if (!strcmp(cmd, "show")) {
@@ -269,10 +334,11 @@ static void end_of_line(void) {
     printf("\n");
     line[len] = '\0';
     len = 0;
+    skip_prompt = false;
     if (mode == MODE_COMMAND) run_command(line);
     else wizard_answer(line);
     memset(line, 0, sizeof line);     // don't leave passwords lying about
-    prompt();
+    if (!skip_prompt) prompt();
 }
 
 void console_init(void) {

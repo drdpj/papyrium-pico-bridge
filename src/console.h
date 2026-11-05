@@ -31,7 +31,14 @@ int console_getc(void);
 void app_settings_changed(bool wifi_changed, bool server_changed);
 
 void app_print_status(void);
-void app_start_scan(void);
+
+// Start a WiFi scan; false (having said why) if one couldn't start. When it
+// finishes the application prints the numbered list and calls
+// console_redraw().
+bool app_start_scan(void);
+// Results of the last scan, numbered from 0 as listed.
+int app_scan_count(void);
+const char *app_scan_ssid(int i);
 void app_reboot(void);
 
 #endif
