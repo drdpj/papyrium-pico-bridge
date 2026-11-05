@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "config.h"
+#include "settings.h"
 #include "lwip/apps/mdns.h"
 #include "lwip/apps/mdns_domain.h"
 #include "lwip/dns.h"
@@ -116,10 +117,15 @@ static void set_found(const ip_addr_t *addr, uint16_t port, const char *name) {
     printf("discovery: found %s\n", found_name);
 }
 
+// Bumped by discovery_start(), so a lookup from before a settings change
+// can't supply the answer to the new search.
+static uint16_t generation;
+
 static void dns_found_cb(const char *name, const ip_addr_t *ipaddr, void *arg) {
     uint16_t port = (uint16_t)(uintptr_t)arg;
+    uint16_t gen = (uint16_t)((uintptr_t)arg >> 16);
     dns_pending = false;
-    if (state != DISCOVERY_SEARCHING) return;
+    if (state != DISCOVERY_SEARCHING || gen != generation) return;
     if (ipaddr) {
         set_found(ipaddr, port, name);
     } else {
@@ -129,7 +135,8 @@ static void dns_found_cb(const char *name, const ip_addr_t *ipaddr, void *arg) {
 
 static void resolve_hostname(const char *host, uint16_t port) {
     ip_addr_t addr;
-    err_t err = dns_gethostbyname(host, &addr, dns_found_cb, (void *)(uintptr_t)port);
+    err_t err = dns_gethostbyname(host, &addr, dns_found_cb,
+                                  (void *)(((uintptr_t)generation << 16) | port));
     if (err == ERR_OK) {
         set_found(&addr, port, host);
     } else if (err == ERR_INPROGRESS) {
@@ -166,7 +173,8 @@ static void conclude(const browse_t *browse) {
         if (!s->have_srv) continue;
         char instance[64];
         first_label(s->name.name, s->name.length, instance, sizeof instance);
-        if (PAPYRIUM_INSTANCE[0] && strcasecmp(instance, PAPYRIUM_INSTANCE) != 0) {
+        const char *wanted = settings_get()->instance;
+        if (wanted[0] && strcasecmp(instance, wanted) != 0) {
             printf("discovery: ignoring \"%s\" (not the configured instance)\n", instance);
             continue;
         }
@@ -242,17 +250,20 @@ void discovery_init(struct netif *netif) {
 
 void discovery_start(void) {
     stop_searches();
+    generation++;
+    dns_pending = false;
     state = DISCOVERY_SEARCHING;
     attempt_due = true;
 }
 
 static void attempt(void) {
-    if (PAPYRIUM_HOST[0]) {
+    const settings_t *cfg = settings_get();
+    if (cfg->host[0]) {
         ip_addr_t addr;
-        if (ipaddr_aton(PAPYRIUM_HOST, &addr)) {
-            set_found(&addr, PAPYRIUM_PORT, PAPYRIUM_HOST);
+        if (ipaddr_aton(cfg->host, &addr)) {
+            set_found(&addr, cfg->port, cfg->host);
         } else if (!dns_pending) {
-            resolve_hostname(PAPYRIUM_HOST, PAPYRIUM_PORT);
+            resolve_hostname(cfg->host, cfg->port);
         }
         return;
     }

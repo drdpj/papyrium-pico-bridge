@@ -1,7 +1,7 @@
-diff --git a/packages/papyrium-transport-raw-tcp/src/papyrium/transport/raw_tcp/__init__.py b/packages/papyrium-transport-raw-tcp/src/papyrium/transport/raw_tcp/__init__.py
-index dde1317..686c90d 100644
---- a/packages/papyrium-transport-raw-tcp/src/papyrium/transport/raw_tcp/__init__.py
-+++ b/packages/papyrium-transport-raw-tcp/src/papyrium/transport/raw_tcp/__init__.py
+diff --git a/src/papyrium/transport/raw_tcp/__init__.py b/src/papyrium/transport/raw_tcp/__init__.py
+index 6371569..8b2ce1c 100644
+--- a/src/papyrium/transport/raw_tcp/__init__.py
++++ b/src/papyrium/transport/raw_tcp/__init__.py
 @@ -5,6 +5,7 @@ from __future__ import annotations
  import asyncio
  import contextlib
@@ -10,14 +10,14 @@ index dde1317..686c90d 100644
  from collections.abc import AsyncIterator
  
  from papyrium.core.channel import ChunkChannel
-@@ -21,6 +22,28 @@ DEFAULT_PORT = 9100
- 
+@@ -23,6 +24,29 @@ DEFAULT_PORT = 9100
  _READ_SIZE = 4096
  
+ 
 +#: Keepalive timing: probe after this many idle seconds, then every
-+#: interval, giving up after count unanswered probes. A client that vanishes
++#: interval, giving up after count unanswered probes. A sender that vanishes
 +#: without closing (power cut, lost WiFi) would otherwise hold the printer's
-+#: one input forever, and later connections would queue behind it.
++#: one input for ever, and later connections would queue behind it.
 +_KEEPALIVE_IDLE = 10
 +_KEEPALIVE_INTERVAL = 5
 +_KEEPALIVE_COUNT = 3
@@ -36,10 +36,11 @@ index dde1317..686c90d 100644
 +            with contextlib.suppress(OSError):
 +                sock.setsockopt(socket.IPPROTO_TCP, option, value)
 +
- 
++
  class RawTcpTransport(Transport):
      """Raw TCP printing, by default on port 9100.
-@@ -87,6 +110,9 @@ class RawTcpTransport(Transport):
+ 
+@@ -98,6 +122,9 @@ class RawTcpTransport(Transport):
          handler = asyncio.current_task()
          self._handlers.add(handler)
          peer = writer.get_extra_info("peername")
@@ -49,10 +50,12 @@ index dde1317..686c90d 100644
          try:
              async with self._turn:
                  logger.info("connection from %s", peer)
-@@ -102,5 +128,5 @@ class RawTcpTransport(Transport):
+@@ -113,7 +140,7 @@ class RawTcpTransport(Transport):
          try:
              while chunk := await reader.read(_READ_SIZE):
                  await self._channel.send(chunk)
 -        except ConnectionError as error:
 +        except (ConnectionError, TimeoutError) as error:
              logger.warning("connection from %s failed: %s", peer, error)
+ 
+ 

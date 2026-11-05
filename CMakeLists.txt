@@ -13,7 +13,7 @@ set(CMAKE_C_STANDARD 11)
 pico_sdk_init()
 
 # ---- Build-time configuration -------------------------------------------
-set(WIFI_SSID      "" CACHE STRING "WiFi network name")
+set(WIFI_SSID      "" CACHE STRING "Default WiFi network name (can be changed over USB)")
 set(WIFI_PASSWORD  "" CACHE STRING "WiFi password (empty for an open network)")
 set(PAPYRIUM_HOST  "" CACHE STRING "Fixed server hostname or IP; empty = discover via mDNS")
 set(PAPYRIUM_PORT  "9100" CACHE STRING "Server port when PAPYRIUM_HOST is set")
@@ -21,7 +21,7 @@ set(PAPYRIUM_INSTANCE "" CACHE STRING "Only use a server whose DNS-SD instance n
 set(BRIDGE_HOSTNAME   "papyrium-bridge" CACHE STRING "The bridge's own mDNS hostname (.local)")
 
 if (WIFI_SSID STREQUAL "")
-    message(WARNING "WIFI_SSID is not set: pass -DWIFI_SSID=... -DWIFI_PASSWORD=...")
+    message(STATUS "No WIFI_SSID built in: set the network over USB with the 'wifi' command")
 endif()
 
 add_executable(papyrium_pico_bridge
@@ -29,6 +29,9 @@ add_executable(papyrium_pico_bridge
     src/centronics.c
     src/discovery.c
     src/link.c
+    src/settings.c
+    src/settings_flash.c
+    src/console.c
 )
 
 target_compile_options(papyrium_pico_bridge PRIVATE -Wall -Wextra -Wno-format-truncation)
@@ -54,6 +57,9 @@ target_link_libraries(papyrium_pico_bridge
     hardware_pio
     pico_cyw43_arch_lwip_poll
     pico_lwip_mdns
+    hardware_flash
+    hardware_watchdog
+    pico_flash
 )
 
 pico_enable_stdio_usb(papyrium_pico_bridge 1)

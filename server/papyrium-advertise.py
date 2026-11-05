@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """Advertise a Papyrium server over DNS-SD so the Pico bridge can find it.
 
-It is advertised the way a network printer on port 9100 is
+Papyrium 0.2.0 and later do this themselves: run `papyrium serve --advertise`
+and you don't need this script. It is for older versions.
+
+It advertises the way Papyrium does: as a network printer on port 9100
 (_pdl-datastream._tcp, per Apple's Bonjour Printing spec), so it also shows
-up in printer browsers, plus a "_papyrium" subtype that lets the bridge pick
-it out without ever mistaking a real printer for it.
+up in printer browsers, with "Papyrium" in the TXT record, which is how the
+bridge tells it from a real printer. No DNS-SD subtype: python-zeroconf
+indexes a service under one type, so one registered under a subtype stops
+answering browses for the plain type once its announcements end.
 
 Works on Linux, macOS and Windows (needs `pip install zeroconf`).
 
@@ -32,7 +37,6 @@ import threading
 from zeroconf import IPVersion, ServiceInfo, Zeroconf
 
 SERVICE_TYPE = "_pdl-datastream._tcp.local."
-SUBTYPE = f"_papyrium._sub.{SERVICE_TYPE}"
 
 
 def lan_addresses() -> list[str]:
@@ -49,8 +53,8 @@ def lan_addresses() -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--name", default=f"Papyrium on {socket.gethostname().split('.')[0]}",
-                        help="DNS-SD instance name (default: %(default)s)")
+    parser.add_argument("--name", default=None,
+                        help="DNS-SD instance name (default: \"<model> (Papyrium on <host>)\")")
     parser.add_argument("--model", default="Epson FX-80", help="printer model shown in TXT ty= (default: %(default)s)")
     parser.add_argument("--port", type=int, default=9100, help="Papyrium's TCP port (default: %(default)s)")
     parser.add_argument("--address", action="append",
@@ -66,9 +70,10 @@ def main() -> int:
         return 1
 
     host = socket.gethostname().split(".")[0]
+    name = args.name or f"{args.model} (Papyrium on {host})"
     info = ServiceInfo(
-        SUBTYPE,
-        f"{args.name}.{SERVICE_TYPE}",
+        SERVICE_TYPE,
+        f"{name}.{SERVICE_TYPE}",
         port=args.port,
         parsed_addresses=addresses,
         server=f"{host}.local.",
@@ -83,7 +88,7 @@ def main() -> int:
 
     zc = Zeroconf(ip_version=IPVersion.V4Only)
     zc.register_service(info)
-    print(f"advertising \"{args.name}\" on {', '.join(addresses)} port {args.port}", flush=True)
+    print(f"advertising \"{name}\" on {', '.join(addresses)} port {args.port}", flush=True)
 
     child = None
     try:

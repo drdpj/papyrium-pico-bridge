@@ -10,6 +10,7 @@
 #include "lwip/prot/ip4.h"
 #include "lwip/prot/udp.h"
 #include "discovery.h"
+#include "settings.h"
 
 u32_t sys_now(void) { static u32_t t; return t += 10; }
 
@@ -58,6 +59,7 @@ int main(int argc, char **argv) {
     fclose(f);
     int expect_found = argc > 2 && !strcmp(argv[2], "found");
 
+    settings_init();    // instance filter comes from -DPAPYRIUM_INSTANCE
     lwip_init();
     struct netif nif;
     ip4_addr_t ip, mask, gw;

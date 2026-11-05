@@ -27,8 +27,11 @@ renders the output as PNG and PDF.
   disconnect, and short connections keep its single input free for other
   clients such as Beebium.
 * **Discovery.** The bridge looks for the server over mDNS/DNS-SD (see
-  [Finding the server](#finding-the-server)). A fixed host can be set at
-  build time instead.
+  [Finding the server](#finding-the-server)). A fixed host can be set
+  instead.
+* **Setup.** Plug the bridge into any computer's USB and open a terminal to
+  choose the WiFi network. The settings are saved in flash (see
+  [Setting up over USB](#setting-up-over-usb)).
 
 ## Hardware
 
@@ -63,32 +66,100 @@ lwIP 2.2's mDNS search) and an ARM toolchain.
 
 ```sh
 export PICO_SDK_PATH=/path/to/pico-sdk
-cmake -S . -B build -G Ninja \
-    -DWIFI_SSID="MyNetwork" -DWIFI_PASSWORD="secret"
+cmake -S . -B build -G Ninja
 ninja -C build
 # hold BOOTSEL, plug in, copy build/papyrium_pico_bridge.uf2 to the drive
 ```
+
+Nothing needs building in: one image suits everyone, and the WiFi network is
+chosen over USB. The options below only set defaults, which the bridge uses
+until settings are saved over USB, or after `forget`.
 
 Options (all `-D…`):
 
 | Option              | Default            | Meaning |
 |---------------------|--------------------|---------|
 | `PICO_BOARD`        | `pico_w`           | `pico2_w` for a Pico 2 W |
-| `WIFI_SSID`, `WIFI_PASSWORD` | —         | WPA2; empty password = open network |
+| `WIFI_SSID`, `WIFI_PASSWORD` | *(empty)* | Default network (WPA2); empty password = open |
 | `PAPYRIUM_HOST`     | *(empty)*          | Skip discovery: an IP, a DNS name, or `name.local` |
 | `PAPYRIUM_PORT`     | `9100`             | Port used with `PAPYRIUM_HOST` |
 | `PAPYRIUM_INSTANCE` | *(empty)*          | Use only the server advertised under this instance name |
 | `BRIDGE_HOSTNAME`   | `papyrium-bridge`  | The bridge answers to `papyrium-bridge.local` |
 
-## Server side
+## Setting up over USB
 
-Papyrium listens on `localhost` by default, so make it listen on the LAN:
+Plug the bridge into a computer's USB port and open its serial port in any
+terminal. It appears as `/dev/ttyACM0` on Linux, `/dev/tty.usbmodem…` on a
+Mac, and a COM port on Windows. The speed doesn't matter. Examples:
+`screen /dev/ttyACM0`, `picocom /dev/ttyACM0`, `tio /dev/ttyACM0`, or PuTTY.
 
-```sh
-uv run papyrium serve -T host=0.0.0.0 -M auto-line-feed=yes
+The bridge greets you when the terminal connects (press Enter if you missed
+it):
+
+```
+papyrium-pico-bridge setup console. Type 'help' for commands.
+No WiFi network is set: type 'wifi' to choose one.
+bridge> scan
+Scanning...
+   -48 dBm  ch  6  WPA     Study Network
+   -71 dBm  ch 11  WPA     BTHub-12AB
+bridge> wifi
+Set up WiFi ('scan' lists the networks in range; Ctrl-C gives up).
+Network name (SSID): Study Network
+Password (blank for an open network): *********************
+Saved.
+Joining "Study Network"; 'status' shows how it's going.
+bridge> status
+WiFi:     connected to "Study Network", address 192.168.1.42 (papyrium-bridge.local)
+Server:   Epson FX-80 (Papyrium) (192.168.1.10:9100)
+Link:     idle
+Printing: 0 bytes delivered, 0 waiting
 ```
 
-Then advertise it (until Papyrium advertises itself), by one of these:
+The new network is used straight away; no restart is needed. The bridge keeps
+taking bytes from the parallel port throughout, and they wait in its buffer.
+
+| Command | |
+|---------|-|
+| `wifi` | choose a network and password, then save and connect |
+| `scan` | list nearby networks, strongest first |
+| `status` | WiFi, server, link and printing status |
+| `show` | settings in use (password hidden), and any unsaved edits |
+| `set ssid\|password\|host\|port\|instance <value>` | edit one setting. The rest of the line is the value; quote it to keep leading or trailing spaces; blank clears it |
+| `apply` | use the edits now without saving (lost on restart) |
+| `save` | save the edits, or the settings in use, to flash and use them |
+| `revert` | throw away unsaved edits |
+| `forget` | erase saved settings; back to the built-in defaults |
+| `reboot` | restart |
+
+`set host` fixes the server (an IP, a DNS name, or `name.local`), and a blank
+`set host` goes back to discovery. `set instance` picks one Papyrium printer
+by name when there are several.
+
+Settings live in the last 4 KiB sector of flash, in a CRC-checked record.
+They survive power cycles and reflashing a new `.uf2`. `flash_nuke.uf2` or
+`picotool erase` clears them. The password is stored in plain text, as on any
+WiFi device without a secure element: treat the bridge like a key to your
+network. It's hidden on screen (typed as `*`, and `show` gives only its
+length). Saving pauses interrupts while the flash sector is erased, typically
+about 50 ms. The parallel port's state
+machine holds BUSY through that, so no bytes are lost.
+
+The same console also works on the debug UART (GP0/GP1, 115200 baud).
+
+## Server side
+
+With Papyrium 0.2.0 or later, one flag does it all:
+
+```sh
+papyrium serve --advertise -M auto-line-feed=yes
+```
+
+`--advertise` announces the printer over mDNS and makes it listen on every
+interface. The bridge finds it within a couple of seconds.
+
+For older Papyrium, run it with `-T host=0.0.0.0` (it listens on `localhost`
+by default) and advertise it by one of these:
 
 * **Linux with avahi:** `sudo cp server/papyrium.service /etc/avahi/services/`
 * **Any OS:** `pip install zeroconf`, then either run
@@ -96,7 +167,7 @@ Then advertise it (until Papyrium advertises itself), by one of these:
   Papyrium and advertise only while it's up:
   `python server/papyrium-advertise.py -- uv run papyrium serve -T host=0.0.0.0`
 * **macOS one-liner:**
-  `dns-sd -R "Epson FX-80 (Papyrium)" _pdl-datastream._tcp,_papyrium local 9100 ty="Epson FX-80 (Papyrium)"`
+  `dns-sd -R "Epson FX-80 (Papyrium)" _pdl-datastream._tcp local 9100 ty="Epson FX-80 (Papyrium)" note="Papyrium virtual printer"`
 
 Check what the bridge will see with `python test/query_papyrium.py`, which
 sends the same mDNS queries.
@@ -105,41 +176,38 @@ sends the same mDNS queries.
 
 A Papyrium server is a raw port-9100 printer, so it is advertised like one:
 `_pdl-datastream._tcp` (Apple's Bonjour Printing spec), where it shows up in
-printer browsers alongside real printers. The bridge must never pick a real
-printer by mistake and send it ESC/P, so it browses three ways at once and
-takes the first acceptable answer:
+printer browsers alongside real printers. Papyrium 0.2.0 puts "(Papyrium)" in
+the TXT `ty` and "Papyrium virtual printer" in `note`. The bridge must never
+pick a real printer by mistake and send it ESC/P, so it browses three ways
+at once and takes the first acceptable answer:
 
 | Browse | Accepted when |
 |--------|---------------|
-| `_papyrium._sub._pdl-datastream._tcp` (DNS-SD subtype) | always: only Papyrium registers this subtype |
-| `_pdl-datastream._tcp` | the instance name or a TXT value contains "papyrium"; other printers are ignored |
-| `_papyrium._tcp` | always (older advertisements) |
+| `_pdl-datastream._tcp` | the instance name or a TXT value contains "papyrium" (Papyrium 0.2.0's own advertising); other printers are ignored |
+| `_papyrium._sub._pdl-datastream._tcp` (DNS-SD subtype) | always (only Papyrium would register it; avahi handles subtypes properly) |
+| `_papyrium._tcp` | always (early advertisements of this project) |
 
-`PAPYRIUM_INSTANCE` narrows any of these to one named server.
+`set instance` (or `-DPAPYRIUM_INSTANCE`) narrows any of these to one named
+printer.
 
-**For Papyrium's own advertising**, the bridge needs either of these, and
-ideally both:
-
-* register the `_papyrium` subtype alongside `_pdl-datastream._tcp`
-  (python-zeroconf: pass `_papyrium._sub._pdl-datastream._tcp.local.` as the
-  `ServiceInfo` type; avahi: `<subtype>`; Bonjour: `_pdl-datastream._tcp,_papyrium`);
-* put "Papyrium" in a TXT value. `ty=Epson FX-80 (Papyrium)` and
-  `product=(Epson FX-80)` follow the Bonjour Printing spec.
-
-`server/papyrium-advertise.py` is a working reference for exactly this.
+Papyrium deliberately has no `_papyrium` subtype. python-zeroconf indexes a
+service under a single type, so a service registered under a subtype stops
+answering browses for the plain type once its announcements end
+(python-zeroconf issues 1287 and 1093). That would hide it from printer
+dialogs and CUPS. The TXT record does the job instead.
 
 Raise `--idle-timeout` if a program pauses for more than 5 s mid-printout.
 Otherwise Papyrium splits it into two jobs.
 
 ### Keepalive patch for Papyrium
 
-Papyrium's raw TCP transport reads one connection at a time and never times
-it out. If the bridge loses power or WiFi mid-connection, the server waits on
+Papyrium's raw TCP transport (still, as of 0.2.0) reads one connection at a
+time and never times it out. If the bridge loses power or WiFi mid-connection, the server waits on
 the dead socket forever, and the bridge's next connection queues behind it.
 The bridge's short connections make this rare. The real fix is on the server,
 and `server/papyrium-raw-tcp-keepalive.patch` enables TCP keepalive (dead peer
-dropped after about 25 s). Papyrium's transport tests pass with it applied;
-it's worth proposing upstream.
+dropped after about 25 s). It applies to Papyrium 0.2.0, and Papyrium's full
+test suite passes with it; it's worth proposing upstream.
 
 ```sh
 cd papyrium && git apply /path/to/papyrium-raw-tcp-keepalive.patch
@@ -149,7 +217,7 @@ cd papyrium && git apply /path/to/papyrium-raw-tcp-keepalive.patch
 
 | Pattern              | Meaning |
 |----------------------|---------|
-| slow blink           | no WiFi |
+| slow blink           | no WiFi (or none set: see [Setting up over USB](#setting-up-over-usb)) |
 | fast blink           | WiFi up, looking for the server |
 | steady               | ready |
 | flicker              | data being delivered |
@@ -166,16 +234,28 @@ cd papyrium && git apply /path/to/papyrium-raw-tcp-keepalive.patch
   mDNS code with `src/discovery.c` on the host and feeds it response packets
   that python-zeroconf sent on the wire (`test/packets/`, made by
   `test/capture_responses.py`). It checks that each case is handled:
+  - Papyrium 0.2.0's own `serve --advertise`, captured live: found.
   - Papyrium as a printer with the subtype: found.
   - Papyrium as a printer tagged only in TXT: found.
   - A real HP printer: ignored.
   - The older `_papyrium._tcp` type: found.
   - The instance-name filter: honoured both ways.
 
+  It also builds the real `console.c` and `settings.c` against a fake flash
+  sector and types at them through a scripted terminal (`test_console.c`).
+  This covers:
+  - the `wifi` walkthrough, with backspace, arrow keys and a refused password;
+  - Ctrl-C, CR/LF endings and quoted values;
+  - `set`/`apply`/`save`/`revert`/`forget`, and the settings surviving a
+    simulated reboot;
+  - a corrupted record being ignored, and a failed flash write being reported;
+  - over-long values being refused, not truncated;
+  - passwords never being echoed in clear.
+
 ## Not done yet
 
-* WiFi credentials are compiled in. A USB-serial setup menu storing to
-  flash would be nicer.
+* WPA2 (and WPA2/WPA3 transition networks) only; a WPA3-only network won't
+  join. Enterprise (802.1X) networks aren't supported.
 * nINIT (reset) and nAUTOFD from the host are not wired. nINIT could inject
   `ESC @` into the stream.
 * SELECT and nERROR are static. They could signal "offline" to hosts that
