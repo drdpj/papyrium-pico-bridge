@@ -73,6 +73,12 @@ static void on_err(void *arg, err_t err) {
 
 static err_t on_sent(void *arg, struct tcp_pcb *tpcb, u16_t len) {
     (void)arg; (void)tpcb;
+    if (len <= 4) {     // short deliveries are usually stray bytes: show them
+        uint32_t t = centronics_tail();
+        printf("link: short delivery:");
+        for (uint32_t i = 0; i < len; i++) printf(" %02X", *centronics_at(t + i));
+        printf("\n");
+    }
     centronics_release(len);
     delivered += len;
     last_activity_ms = now();
