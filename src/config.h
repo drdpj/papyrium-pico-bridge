@@ -36,6 +36,18 @@
 #define LINK_BACKOFF_MAX_MS  10000
 #define LINK_FLUSH_BYTES     512    // send as soon as this much is waiting...
 #define LINK_FLUSH_MS        10     // ...or when the oldest byte is this old
+// Power-up noise filter. When a computer is switched on (or reset) its
+// strobe line can dip low a few times while the data lines sit undriven and
+// pulled high, so the port latches stray 0xFF bytes. A burst of at most
+// LINK_NOISE_MAX_BYTES bytes that are all 0xFF, with nothing else following
+// for LINK_NOISE_WAIT_MS, is dropped instead of sent. Any other byte, or a
+// longer burst, goes out at once. Set LINK_NOISE_FILTER to 0 to turn it off.
+#define LINK_NOISE_FILTER    1
+#define LINK_NOISE_MAX_BYTES 4
+#define LINK_NOISE_WAIT_MS   300
+// Debugging: print the hex of any delivery of 4 bytes or fewer. Typing at the
+// computer makes plenty of these, so it is off by default.
+#define LINK_LOG_SHORT       0
 #define DISCOVERY_RETRY_MS   2000   // re-send the mDNS query this often until found
 
 #endif

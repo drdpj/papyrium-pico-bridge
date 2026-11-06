@@ -34,7 +34,7 @@ def load(header):
 class SM:
     def __init__(self, prog, wrap_target, wrap):
         self.prog, self.wrap_target, self.wrap = prog, wrap_target, wrap
-        self.pc = wrap_target
+        self.pc = 0     # the program's first instruction runs once, before the loop
         self.x = 0
         self.isr = 0
         self.fifo = []

@@ -73,12 +73,14 @@ static void on_err(void *arg, err_t err) {
 
 static err_t on_sent(void *arg, struct tcp_pcb *tpcb, u16_t len) {
     (void)arg; (void)tpcb;
-    if (len <= 4) {     // short deliveries are usually stray bytes: show them
+#if LINK_LOG_SHORT
+    if (len <= 4) {     // debugging aid: show tiny deliveries (e.g. stray bytes)
         uint32_t t = centronics_tail();
         printf("link: short delivery:");
         for (uint32_t i = 0; i < len; i++) printf(" %02X", *centronics_at(t + i));
         printf("\n");
     }
+#endif
     centronics_release(len);
     delivered += len;
     last_activity_ms = now();
@@ -121,6 +123,46 @@ static err_t on_connected(void *arg, struct tcp_pcb *tpcb, err_t err) {
     return ERR_OK;
 }
 
+// ---- Power-up noise filter -------------------------------------------------
+
+#if LINK_NOISE_FILTER
+static uint32_t noise_n;            // size of the all-0xFF burst being watched
+static uint32_t noise_changed_ms;   // when it last grew
+
+// True while the unsent bytes could be power-up noise (a short run of 0xFF):
+// they are held back, and dropped once nothing more has arrived for
+// LINK_NOISE_WAIT_MS. Only call with nothing in flight (sent == tail).
+static bool noise_hold(uint32_t t) {
+    uint32_t tail = centronics_tail();
+    uint32_t n = centronics_head() - tail;
+    if (!n || n > LINK_NOISE_MAX_BYTES) {
+        noise_n = 0;
+        return false;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        if (*centronics_at(tail + i) != 0xFF) {
+            noise_n = 0;
+            return false;
+        }
+    }
+    if (n != noise_n) {
+        noise_n = n;
+        noise_changed_ms = t;
+        return true;
+    }
+    if (t - noise_changed_ms < LINK_NOISE_WAIT_MS) return true;
+    printf("link: dropped power-up noise:");
+    for (uint32_t i = 0; i < n; i++) printf(" FF");
+    printf("\n");
+    centronics_release(n);
+    sent = centronics_tail();
+    noise_n = 0;
+    return true;
+}
+#else
+static bool noise_hold(uint32_t t) { (void)t; return false; }
+#endif
+
 // ---- State machine -------------------------------------------------------
 
 static void start_connect(void) {
@@ -143,6 +185,10 @@ static void start_connect(void) {
 }
 
 static void pump(uint32_t t) {
+    if (sent == centronics_tail() && noise_hold(t)) {
+        waiting = false;
+        return;
+    }
     uint32_t head = centronics_head();
     uint32_t unsent = head - sent;
     if (!unsent) {
@@ -193,7 +239,7 @@ void link_poll(uint32_t t) {
 
     switch (state) {
     case LINK_IDLE:
-        if (pending && discovery_state() == DISCOVERY_FOUND) start_connect();
+        if (pending && !noise_hold(t) && discovery_state() == DISCOVERY_FOUND) start_connect();
         break;
     case LINK_CONNECTING:
         if (t - state_since_ms >= LINK_CONNECT_TIMEOUT_MS) failed("connect timed out");

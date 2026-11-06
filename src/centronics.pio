@@ -18,6 +18,9 @@
 .program centronics
 .side_set 2
 
+    wait 1 pin 8        side 0b10       ; once, at start: let nSTROBE reach idle
+                                        ; high first, so a host that is off or in
+                                        ; reset (holding it low) isn't read as a byte
 .wrap_target
     wait 0 pin 8        side 0b10       ; ready: BUSY low, nACK high
     in pins, 8          side 0b11       ; latch data, BUSY high

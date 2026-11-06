@@ -98,6 +98,17 @@ bridge needs, and it has been tested working on a real BBC Micro.
 * **No BUSY.** The BBC doesn't have one. When the bridge's buffer is full it
   withholds ACK instead, and the BBC simply waits, as it would for a slow
   printer. BUSY, SELECT, nERROR and PE are left unconnected.
+* **Power-up noise.** While the BBC is off, in reset or just powering up, its
+  strobe line can sit low or dip low while the data lines float high. Left
+  alone, that gives the bridge stray `0xFF` bytes, each of which would reach
+  Papyrium as an empty one-byte job. Two things deal with it:
+  - at start-up the PIO waits for nSTROBE to be high before it will accept
+    the first strobe, so a Pico that boots while the BBC is off isn't fooled;
+  - a burst of at most 4 bytes that are all `0xFF`, with nothing else
+    following for 300 ms, is dropped instead of sent (the console says
+    `link: dropped power-up noise`). Any other byte is sent at once. The
+    limits are `LINK_NOISE_*` in `src/config.h`; set `LINK_NOISE_FILTER` to 0
+    to turn it off.
 
 ### Wiring, BBC 26-way to Pico W / Pico 2 W
 
@@ -115,7 +126,7 @@ marked with a triangle on IDC connectors and is at one end of the odd row.
 | 13      | PA5    | GP7  | 10       | 1–2.2 kΩ |
 | 15      | PA6    | GP8  | 11       | 1–2.2 kΩ |
 | 17      | PA7    | GP9  | 12       | 1–2.2 kΩ |
-| 19      | ACK    | GP12 | 16       | ~1 kΩ |
+| 19      | ACK    | GP12 | 16       | none (see below) |
 | 2–18 even, 20, 22, 24 | 0V | GND | 3, 8, 13, 18 | — |
 | 21, 23, 25, 26 | N/C | — | — | — |
 
@@ -132,17 +143,21 @@ The BBC drives its printer port with 5 V TTL.
   **while the Pico is powered** (IOVDD at 3.3 V), though. 5 V on the pins of
   an unpowered or still-starting Pico can damage it. So:
   - power the Pico **before** the BBC, and switch the BBC off **first**;
-  - better, fit the series resistors in the table. They limit the current
-    if you get the order wrong, and they make no difference to timing at
+  - better, fit the series resistors in the table on STB and the data
+    lines. They limit the current if you get the order wrong, and they make no difference to timing at
     the BBC's speeds;
   - or power the Pico from the BBC itself (below), so it's always on when
     the BBC is.
 * **Pico W (RP2040).** Its GPIOs are not 5 V tolerant even when powered.
   Use the 74LVC245, as in [Hardware](#hardware), or at the very least the
-  series resistors.
+  series resistors on STB and the data lines.
 * **ACK** is an output from the Pico at 3.3 V, which is a solid high for the
-  6522. The ~1 kΩ series resistor protects the pin whether or not the BBC
-  pulls the line up to 5 V.
+  6522. **Don't put a large series resistor in this line.** The BBC pulls
+  its ACK input (CA1) up to 5 V, so a series resistor forms a divider with
+  that pull-up and the low pulse may not get below the 6522's threshold. A
+  1.2 kΩ resistor was tried on a real BBC: it received the first byte, then
+  never saw an ACK and stopped. Connect ACK directly, or if you want some
+  protection use a much smaller resistor (100–220 Ω, which is untested).
 
 **Powering from the BBC.** The printer port has no supply, but the User Port
 next to it has +5 V on pins 1 and 3 (0 V on the odd pins 5–19). Feed it
