@@ -144,8 +144,8 @@ The BBC drives its printer port with 5 V TTL.
   an unpowered or still-starting Pico can damage it. So:
   - power the Pico **before** the BBC, and switch the BBC off **first**;
   - better, fit the series resistors in the table on STB and the data
-    lines. They limit the current if you get the order wrong, and they make no difference to timing at
-    the BBC's speeds;
+    lines. They limit the current if you get the order wrong, and they make
+    no difference to timing at the BBC's speeds;
   - or power the Pico from the BBC itself (below), so it's always on when
     the BBC is.
 * **Pico W (RP2040).** Its GPIOs are not 5 V tolerant even when powered.
