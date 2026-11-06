@@ -364,7 +364,7 @@ cd papyrium && git apply /path/to/papyrium-raw-tcp-keepalive.patch
 
 ## Licence
 
-Copyright (C) 2026 Daniel.
+Copyright (C) 2026 Daniel Jameson.
 
 papyrium-pico-bridge is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by the Free

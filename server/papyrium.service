@@ -1,7 +1,7 @@
 <?xml version="1.0" standalone='no'?>
 <!DOCTYPE service-group SYSTEM "avahi-service.dtd">
 <!--
-  Copyright (C) 2026 Daniel
+  Copyright (C) 2026 Daniel Jameson
   SPDX-License-Identifier: GPL-3.0-or-later
 -->
 <!--

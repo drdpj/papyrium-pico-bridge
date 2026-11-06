@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Daniel
+// Copyright (C) 2026 Daniel Jameson
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Feeds a real mDNS response (captured from python-zeroconf) through the

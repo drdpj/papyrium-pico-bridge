@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Daniel
+// Copyright (C) 2026 Daniel Jameson
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #ifndef ARCH_CC_H

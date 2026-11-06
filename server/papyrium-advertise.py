@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright (C) 2026 Daniel
+# Copyright (C) 2026 Daniel Jameson
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Advertise a Papyrium server over DNS-SD so the Pico bridge can find it.
 
