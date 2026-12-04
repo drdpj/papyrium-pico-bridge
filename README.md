@@ -1,14 +1,20 @@
 # papyrium-pico-bridge
 
-A Raspberry Pi Pico W that acts as a printer on a vintage computer's
-Centronics parallel port and sends every byte over WiFi to a
+A Raspberry Pi Pico 2 W that acts as a printer on a vintage computer's
+parallel printer port and sends every byte over WiFi to a
 [Papyrium](https://github.com/rob-smallshire/papyrium) virtual printer, which
 renders the output as PNG and PDF.
 
 ```
- BBC Micro / PC / …  ──parallel──▶  Pico W  ──WiFi, raw TCP──▶  papyrium serve
-                     ◀─BUSY/ACK──           (found by mDNS)      (Epson FX-80, …)
+ BBC Micro / PC / …  ──parallel──▶  Pico 2 W  ──WiFi, raw TCP──▶  papyrium serve
+                     ◀─BUSY/ACK──             (found by mDNS)      (Epson FX-80, …)
 ```
+
+It has been built and tested with a Pico 2 W wired directly to a BBC Micro's
+printer port. The firmware also builds for the original Pico W, but that
+needs level shifting between the Pico and the computer, and that version of
+the hardware hasn't been built yet. Wiring for both is in
+[`HARDWARE.md`](HARDWARE.md).
 
 ## How it works
 
@@ -33,161 +39,40 @@ renders the output as PNG and PDF.
   choose the WiFi network. The settings are saved in flash (see
   [Setting up over USB](#setting-up-over-usb)).
 
-## Hardware
+## Building and flashing
 
-The RP2040's GPIOs are **not 5 V tolerant**, so every input from the computer
-goes through a 74LVC245 (or '541) powered from 3V3. LVC inputs accept 5 V.
-The outputs can drive TTL inputs directly at 3.3 V, since V_IH is 2.0 V. If
-you have 5 V available and want proper levels, use a 74HCT245 at 5 V.
+### Prebuilt firmware
 
-The Pico W and Pico 2 W have the same header pinout, so the wiring is
-identical. "Pin" is the physical pin on the 40-pin header: pin 1 is top left
-with the USB socket at the top, numbered down the left side (1–20), then up
-the right (21–40).
+Prebuilt firmware for both boards is in `firmware/`, with no WiFi settings
+built in:
 
-| Signal  | Dir | GPIO | Pico W / Pico 2 W pin | Centronics 36-pin | Notes |
-|---------|-----|------|-----------------------|-------------------|-------|
-| D0      | in  | GP2  | 4                     | 2                 | via 74LVC245 |
-| D1      | in  | GP3  | 5                     | 3                 | via 74LVC245 |
-| D2      | in  | GP4  | 6                     | 4                 | via 74LVC245 |
-| D3      | in  | GP5  | 7                     | 5                 | via 74LVC245 |
-| D4      | in  | GP6  | 9                     | 6                 | via 74LVC245 |
-| D5      | in  | GP7  | 10                    | 7                 | via 74LVC245 |
-| D6      | in  | GP8  | 11                    | 8                 | via 74LVC245 |
-| D7      | in  | GP9  | 12                    | 9                 | via 74LVC245 |
-| nSTROBE | in  | GP10 | 14                    | 1                 | via 74LVC245 |
-| BUSY    | out | GP11 | 15                    | 11                | PIO side-set |
-| nACK    | out | GP12 | 16                    | 10                | PIO side-set, 5 µs pulse |
-| SELECT  | out | GP13 | 17                    | 13                | held high (online) |
-| nERROR  | out | GP14 | 19                    | 32                | held high (no error) |
-| PE      | —   | —    | —                     | 12                | tie to GND (paper present) |
-| GND     |     | GND  | 3, 8, 13, 18 (any)    | 19–30, 33         | common ground |
-| 3V3     |     | 3V3(OUT) | 36                | —                 | powers the 74LVC245 (VCC); not to the cable |
+| Board | File |
+|-------|------|
+| Pico 2 W (RP2350) | `firmware/papyrium_pico_bridge-pico2_w.uf2` |
+| Pico W (RP2040)   | `firmware/papyrium_pico_bridge-pico_w.uf2` |
 
-Other useful pins:
+### Building from source
 
-| Function | GPIO | Pin |
-|----------|------|-----|
-| Debug UART TX (115200 baud) | GP0 | 1 |
-| Debug UART RX | GP1 | 2 |
-| VBUS (5 V when powered from USB) | — | 40 |
-| VSYS (power in, 1.8–5.5 V, if not powered from USB) | — | 39 |
+You need:
 
-Everything on the parallel side, grounds included, is on the left-hand row
-(pins 1–20), apart from 3V3(OUT) for the buffer.
-
-The setup console runs on USB serial and on the debug UART.
-Pins are set in `src/config.h`. D0–D7 and nSTROBE must stay consecutive, as
-must BUSY and nACK.
-
-With a 36-pin Centronics socket on the bridge, a computer's standard printer
-lead plugs straight in. That includes the BBC Micro's 26-way-IDC-to-Centronics
-lead.
-
-## BBC Micro
-
-The BBC's printer port is a 26-way IDC header under the machine. It carries
-only the strobe, eight data lines, acknowledge and ground. That's all the
-bridge needs, and it has been tested working on a real BBC Micro.
-
-* **Strobe and data.** The MOS writes each byte to PA0–7 of the user VIA,
-  which pulses STB low for about 1 µs (CA2 pulse mode). The data is already
-  stable when STB falls. The bridge samples every 100 ns.
-* **ACK.** The BBC waits for a falling edge on ACK (CA1) before sending the
-  next byte. The bridge's 5 µs nACK pulse provides it.
-* **No BUSY.** The BBC doesn't have one. When the bridge's buffer is full it
-  withholds ACK instead, and the BBC simply waits, as it would for a slow
-  printer. BUSY, SELECT, nERROR and PE are left unconnected.
-* **Power-up noise.** While the BBC is off, in reset or just powering up, its
-  strobe line can sit low or dip low while the data lines float high. Left
-  alone, that gives the bridge stray `0xFF` bytes, each of which would reach
-  Papyrium as an empty one-byte job. Two things deal with it:
-  - at start-up the PIO waits for nSTROBE to be high before it will accept
-    the first strobe, so a Pico that boots while the BBC is off isn't fooled;
-  - a burst of at most 4 bytes that are all `0xFF`, with nothing else
-    following for 300 ms, is dropped instead of sent (the console says
-    `link: dropped power-up noise`). Any other byte is sent at once. The
-    limits are `LINK_NOISE_*` in `src/config.h`; set `LINK_NOISE_FILTER` to 0
-    to turn it off.
-
-### Wiring, BBC 26-way to Pico W / Pico 2 W
-
-The odd pins are on one row and the even pins on the other. Pin 1 is
-marked with a triangle on IDC connectors and is at one end of the odd row.
-
-| BBC pin | Signal | GPIO | Pico pin | In series |
-|---------|--------|------|----------|-----------|
-| 1       | STB    | GP10 | 14       | 1–2.2 kΩ |
-| 3       | PA0    | GP2  | 4        | 1–2.2 kΩ |
-| 5       | PA1    | GP3  | 5        | 1–2.2 kΩ |
-| 7       | PA2    | GP4  | 6        | 1–2.2 kΩ |
-| 9       | PA3    | GP5  | 7        | 1–2.2 kΩ |
-| 11      | PA4    | GP6  | 9        | 1–2.2 kΩ |
-| 13      | PA5    | GP7  | 10       | 1–2.2 kΩ |
-| 15      | PA6    | GP8  | 11       | 1–2.2 kΩ |
-| 17      | PA7    | GP9  | 12       | 1–2.2 kΩ |
-| 19      | ACK    | GP12 | 16       | none (see below) |
-| 2–18 even, 20, 22, 24 | 0V | GND | 3, 8, 13, 18 | — |
-| 21, 23, 25, 26 | N/C | — | — | — |
-
-A plain 26-way ribbon from the BBC to a 26-way header on the bridge does the
-whole job, with no Centronics socket. The standard BBC-to-Centronics printer
-lead also works into the 36-pin socket described above.
-
-### Connecting directly, and being careful
-
-The BBC drives its printer port with 5 V TTL.
-
-* **Pico 2 W (RP2350).** Its digital GPIOs are 5 V tolerant, so it can be
-  connected directly, and that's how it was tested. The tolerance only holds
-  **while the Pico is powered** (IOVDD at 3.3 V), though. 5 V on the pins of
-  an unpowered or still-starting Pico can damage it. So:
-  - power the Pico **before** the BBC, and switch the BBC off **first**;
-  - better, fit the series resistors in the table on STB and the data
-    lines. They limit the current if you get the order wrong, and they make
-    no difference to timing at the BBC's speeds;
-  - or power the Pico from the BBC itself (below), so it's always on when
-    the BBC is.
-* **Pico W (RP2040).** Its GPIOs are not 5 V tolerant even when powered.
-  Use the 74LVC245, as in [Hardware](#hardware), or at the very least the
-  series resistors on STB and the data lines.
-* **ACK** is an output from the Pico at 3.3 V, which is a solid high for the
-  6522. **Don't put a large series resistor in this line.** The BBC pulls
-  its ACK input (CA1) up to 5 V, so a series resistor forms a divider with
-  that pull-up and the low pulse may not get below the 6522's threshold. A
-  1.2 kΩ resistor was tried on a real BBC: it received the first byte, then
-  never saw an ACK and stopped. Connect ACK directly, or if you want some
-  protection use a much smaller resistor (100–220 Ω, which is untested).
-
-**Powering from the BBC.** The printer port has no supply, but the User Port
-next to it has +5 V on pins 1 and 3 (0 V on the odd pins 5–19). Feed it
-through a Schottky diode (such as a 1N5817 or BAT54, anode to the BBC) into
-the Pico's VSYS, pin 39. The diode stops the BBC and a USB cable powering
-each other when both are plugged in. A Pico W typically draws under 100 mA,
-which the BBC's 5 V supply has plenty of room for.
-
-### Line feeds
-
-By default the BBC doesn't send line feeds to the printer (`*FX6,10`), so
-lines overprint. Either run `*FX6,0` on the BBC, or start Papyrium with
-`-M auto-line-feed=yes`. `*FX5,1` selects the parallel printer, which is the
-default. `VDU2` (or Ctrl-B) starts printing and `VDU3` (Ctrl-C) stops it.
-
-## Building
-
-Needs the [Pico SDK](https://github.com/raspberrypi/pico-sdk) 2.x (for
-lwIP 2.2's mDNS search) and an ARM toolchain.
+* the [Pico SDK](https://github.com/raspberrypi/pico-sdk) 2.x, for lwIP
+  2.2's mDNS search (the prebuilt firmware uses 2.3.1), with its submodules;
+* an ARM toolchain (`arm-none-eabi-gcc`), CMake 3.13 or later, and Ninja or
+  Make.
 
 ```sh
 export PICO_SDK_PATH=/path/to/pico-sdk
+
+# Pico 2 W
+cmake -S . -B build-pico2_w -G Ninja -DPICO_BOARD=pico2_w
+ninja -C build-pico2_w
+
+# Pico W (the default board)
 cmake -S . -B build -G Ninja
 ninja -C build
-# hold BOOTSEL, plug in, copy build/papyrium_pico_bridge.uf2 to the drive
 ```
 
-Prebuilt firmware for both boards, with no WiFi settings built in, is in
-`firmware/`: `papyrium_pico_bridge-pico_w.uf2` and
-`papyrium_pico_bridge-pico2_w.uf2`.
+The firmware is `papyrium_pico_bridge.uf2` in the build directory.
 
 Nothing needs building in: one image suits everyone, and the WiFi network is
 chosen over USB. The options below only set defaults, which the bridge uses
@@ -203,6 +88,18 @@ Options (all `-D…`):
 | `PAPYRIUM_PORT`     | `9100`             | Port used with `PAPYRIUM_HOST` |
 | `PAPYRIUM_INSTANCE` | *(empty)*          | Use only the server advertised under this instance name |
 | `BRIDGE_HOSTNAME`   | `papyrium-bridge`  | The bridge answers to `papyrium-bridge.local` |
+
+### Flashing
+
+Hold the **BOOTSEL** button while plugging the Pico into USB. It appears as a
+USB drive (`RP2350` or `RPI-RP2`). Copy the `.uf2` for your board onto it.
+The Pico restarts into the bridge by itself.
+
+With [picotool](https://github.com/raspberrypi/picotool) you don't need the
+button: `picotool load -x -f papyrium_pico_bridge.uf2` restarts a running
+bridge into BOOTSEL, loads the firmware and starts it.
+
+Saved settings survive reflashing (see [Setting up over USB](#setting-up-over-usb)).
 
 ## Setting up over USB
 
@@ -267,19 +164,31 @@ machine holds BUSY through that, so no bytes are lost.
 
 The same console also works on the debug UART (GP0/GP1, 115200 baud).
 
+## LED
+
+| Pattern              | Meaning |
+|----------------------|---------|
+| slow blink           | no WiFi (or none set: see [Setting up over USB](#setting-up-over-usb)) |
+| fast blink           | WiFi up, looking for the server |
+| steady               | ready |
+| flicker              | data being delivered |
+| double blink         | buffer full; computer is being held off |
+
 ## Server side
 
-With Papyrium 0.2.0 or later, one flag does it all:
+With Papyrium 0.2.0 or later (0.4.0 is current), one flag does it all:
 
 ```sh
-papyrium serve --advertise -M auto-line-feed=yes
+uvx papyrium serve --advertise -M auto-line-feed=yes
 ```
 
 `--advertise` announces the printer over mDNS and makes it listen on every
-interface. The bridge finds it within a couple of seconds.
+interface. The bridge finds it within a couple of seconds. Any of
+Papyrium's printer models works (`--model`, default `epson-fx80`); the
+bridge just passes the bytes through.
 
-For older Papyrium, run it with `-T host=0.0.0.0` (it listens on `localhost`
-by default) and advertise it by one of these:
+For Papyrium before 0.2.0, run it with `-T host=0.0.0.0` (it listens on
+`localhost` by default) and advertise it by one of these:
 
 * **Linux with avahi:** `sudo cp server/papyrium.service /etc/avahi/services/`
 * **Any OS:** `pip install zeroconf`, then either run
@@ -292,18 +201,22 @@ by default) and advertise it by one of these:
 Check what the bridge will see with `python test/query_papyrium.py`, which
 sends the same mDNS queries.
 
+Raise `--idle-timeout` (default 5 s) if a program pauses for longer than that
+mid-printout. Otherwise Papyrium splits it into two jobs.
+
 ### Finding the server
 
 A Papyrium server is a raw port-9100 printer, so it is advertised like one:
 `_pdl-datastream._tcp` (Apple's Bonjour Printing spec), where it shows up in
-printer browsers alongside real printers. Papyrium 0.2.0 puts "(Papyrium)" in
-the TXT `ty` and "Papyrium virtual printer" in `note`. The bridge must never
-pick a real printer by mistake and send it ESC/P, so it browses three ways
-at once and takes the first acceptable answer:
+printer browsers alongside real printers. Papyrium puts "(Papyrium)" in the
+TXT `ty` and "Papyrium virtual printer" in `note`, even when it's given its
+own `--name`. The bridge must never pick a real printer by mistake and send
+it ESC/P, so it browses three ways at once and takes the first acceptable
+answer:
 
 | Browse | Accepted when |
 |--------|---------------|
-| `_pdl-datastream._tcp` | the instance name or a TXT value contains "papyrium" (Papyrium 0.2.0's own advertising); other printers are ignored |
+| `_pdl-datastream._tcp` | the instance name or a TXT value contains "papyrium" (Papyrium's own advertising); other printers are ignored |
 | `_papyrium._sub._pdl-datastream._tcp` (DNS-SD subtype) | always (only Papyrium would register it; avahi handles subtypes properly) |
 | `_papyrium._tcp` | always (early advertisements of this project) |
 
@@ -316,32 +229,53 @@ answering browses for the plain type once its announcements end
 (python-zeroconf issues 1287 and 1093). That would hide it from printer
 dialogs and CUPS. The TXT record does the job instead.
 
-Raise `--idle-timeout` if a program pauses for more than 5 s mid-printout.
-Otherwise Papyrium splits it into two jobs.
-
 ### Keepalive patch for Papyrium
 
-Papyrium's raw TCP transport (still, as of 0.2.0) reads one connection at a
-time and never times it out. If the bridge loses power or WiFi mid-connection, the server waits on
-the dead socket forever, and the bridge's next connection queues behind it.
-The bridge's short connections make this rare. The real fix is on the server,
-and `server/papyrium-raw-tcp-keepalive.patch` enables TCP keepalive (dead peer
-dropped after about 25 s). It applies to Papyrium 0.2.0, and Papyrium's full
-test suite passes with it; it's worth proposing upstream.
+Papyrium's raw TCP transport (still, as of 0.4.0) reads one connection at a
+time and never times it out. If the bridge loses power or WiFi
+mid-connection, the server waits on the dead socket forever, and the
+bridge's next connection queues behind it. The bridge's short connections
+make this rare. The real fix is on the server, and
+`server/papyrium-raw-tcp-keepalive.patch` enables TCP keepalive (dead peer
+dropped after about 25 s). It applies cleanly to Papyrium 0.2.0 to 0.4.0;
+Papyrium's full test suite passed with it on 0.2.0. It's worth proposing
+upstream.
 
 ```sh
 cd papyrium && git apply /path/to/papyrium-raw-tcp-keepalive.patch
 ```
 
-## LED
+## BBC Micro
 
-| Pattern              | Meaning |
-|----------------------|---------|
-| slow blink           | no WiFi (or none set: see [Setting up over USB](#setting-up-over-usb)) |
-| fast blink           | WiFi up, looking for the server |
-| steady               | ready |
-| flicker              | data being delivered |
-| double blink         | buffer full; computer is being held off |
+The BBC's printer port carries only the strobe, eight data lines, acknowledge
+and ground. That's all the bridge needs, and it has been tested working on a
+real BBC Micro. Wiring is in [`HARDWARE.md`](HARDWARE.md).
+
+* **Strobe and data.** The MOS writes each byte to PA0–7 of the user VIA,
+  which pulses STB low for about 1 µs (CA2 pulse mode). The data is already
+  stable when STB falls. The bridge samples every 100 ns.
+* **ACK.** The BBC waits for a falling edge on ACK (CA1) before sending the
+  next byte. The bridge's 5 µs nACK pulse provides it.
+* **No BUSY.** The BBC doesn't have one. When the bridge's buffer is full it
+  withholds ACK instead, and the BBC simply waits, as it would for a slow
+  printer.
+* **Power-up noise.** While the BBC is off, in reset or just powering up, its
+  strobe line can sit low or dip low while the data lines float high. Left
+  alone, that gives the bridge stray `0xFF` bytes, each of which would reach
+  Papyrium as an empty one-byte job. Two things deal with it:
+  - at start-up the PIO waits for nSTROBE to be high before it will accept
+    the first strobe, so a Pico that boots while the BBC is off isn't fooled;
+  - a burst of at most 4 bytes that are all `0xFF`, with nothing else
+    following for 300 ms, is dropped instead of sent (the console says
+    `link: dropped power-up noise`). Any other byte is sent at once. The
+    limits are `LINK_NOISE_*` in `src/config.h`; set `LINK_NOISE_FILTER` to 0
+    to turn it off.
+
+**Line feeds.** By default the BBC doesn't send line feeds to the printer
+(`*FX6,10`), so lines overprint. Either run `*FX6,0` on the BBC, or start
+Papyrium with `-M auto-line-feed=yes`. `*FX5,1` selects the parallel printer,
+which is the default. `VDU2` (or Ctrl-B) starts printing and `VDU3` (Ctrl-C)
+stops it.
 
 ## Tests
 
@@ -374,6 +308,9 @@ cd papyrium && git apply /path/to/papyrium-raw-tcp-keepalive.patch
 
 ## Not done yet
 
+* The buffered hardware for the Pico W and for computers with a standard
+  36-pin Centronics port is designed (see [`HARDWARE.md`](HARDWARE.md)) but
+  not built or tested.
 * WPA2 (and WPA2/WPA3 transition networks) only; a WPA3-only network won't
   join. Enterprise (802.1X) networks aren't supported.
 * nINIT (reset) and nAUTOFD from the host are not wired. nINIT could inject
