@@ -185,6 +185,10 @@ ninja -C build
 # hold BOOTSEL, plug in, copy build/papyrium_pico_bridge.uf2 to the drive
 ```
 
+Prebuilt firmware for both boards, with no WiFi settings built in, is in
+`firmware/`: `papyrium_pico_bridge-pico_w.uf2` and
+`papyrium_pico_bridge-pico2_w.uf2`.
+
 Nothing needs building in: one image suits everyone, and the WiFi network is
 chosen over USB. The options below only set defaults, which the bridge uses
 until settings are saved over USB, or after `forget`.
@@ -391,12 +395,19 @@ It is distributed in the hope that it will be useful, but WITHOUT ANY
 WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
 A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 
-The firmware has to be combined with the Pico SDK's CYW43 WiFi driver and
-firmware, which are licensed for use only with Raspberry Pi devices. A GPL
-section 7 additional permission,
+The firmware has to be combined with the Pico SDK's CYW43 WiFi driver, which
+is used under its Raspberry Pi licence ([`LICENSE.RP`](LICENSE.RP)) and only
+for Raspberry Pi devices, and with the WiFi chip's own firmware, which is only
+available in binary form. A GPL section 7 additional permission,
 [`LICENSE-EXCEPTION.md`](LICENSE-EXCEPTION.md), allows the combined `.uf2`
 to be distributed. Everything else it links with (the Pico SDK and lwIP,
-both BSD-3-Clause) is GPL-compatible.
+both BSD-3-Clause, and TinyUSB, MIT) is GPL-compatible.
+
+The prebuilt `.uf2` files in `firmware/` are built from this repository with
+Pico SDK 2.3.1. Their Corresponding Source is this repository at the same
+commit plus the
+[Pico SDK 2.3.1 release](https://github.com/raspberrypi/pico-sdk/tree/2.3.1)
+and its submodules.
 
 Two exceptions:
 
