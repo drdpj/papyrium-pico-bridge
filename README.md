@@ -176,7 +176,8 @@ The same console also works on the debug UART (GP0/GP1, 115200 baud).
 
 ## Server side
 
-With Papyrium 0.2.0 or later (0.4.0 is current), one flag does it all:
+Use the latest release of Papyrium (0.5.1 or later), which the bridge is
+tested with. One flag does it all:
 
 ```sh
 uvx papyrium serve --advertise -M auto-line-feed=yes
@@ -186,17 +187,6 @@ uvx papyrium serve --advertise -M auto-line-feed=yes
 interface. The bridge finds it within a couple of seconds. Any of
 Papyrium's printer models works (`--model`, default `epson-fx80`); the
 bridge just passes the bytes through.
-
-For Papyrium before 0.2.0, run it with `-T host=0.0.0.0` (it listens on
-`localhost` by default) and advertise it by one of these:
-
-* **Linux with avahi:** `sudo cp server/papyrium.service /etc/avahi/services/`
-* **Any OS:** `pip install zeroconf`, then either run
-  `python server/papyrium-advertise.py` alongside Papyrium, or let it run
-  Papyrium and advertise only while it's up:
-  `python server/papyrium-advertise.py -- uv run papyrium serve -T host=0.0.0.0`
-* **macOS one-liner:**
-  `dns-sd -R "Epson FX-80 (Papyrium)" _pdl-datastream._tcp local 9100 ty="Epson FX-80 (Papyrium)" note="Papyrium virtual printer"`
 
 Check what the bridge will see with `python test/query_papyrium.py`, which
 sends the same mDNS queries.
@@ -229,21 +219,13 @@ answering browses for the plain type once its announcements end
 (python-zeroconf issues 1287 and 1093). That would hide it from printer
 dialogs and CUPS. The TXT record does the job instead.
 
-### Keepalive patch for Papyrium
+### If the bridge vanishes mid-connection
 
-Papyrium's raw TCP transport (still, as of 0.4.0) reads one connection at a
-time and never times it out. If the bridge loses power or WiFi
-mid-connection, the server waits on the dead socket forever, and the
-bridge's next connection queues behind it. The bridge's short connections
-make this rare. The real fix is on the server, and
-`server/papyrium-raw-tcp-keepalive.patch` enables TCP keepalive (dead peer
-dropped after about 25 s). It applies cleanly to Papyrium 0.2.0 to 0.4.0;
-Papyrium's full test suite passed with it on 0.2.0. It's worth proposing
-upstream.
-
-```sh
-cd papyrium && git apply /path/to/papyrium-raw-tcp-keepalive.patch
-```
+Papyrium's raw TCP transport reads one connection at a time. If the bridge
+loses power or WiFi partway through one, Papyrium 0.5.1 and later notice
+through TCP keepalive and drop the dead connection within about 30 s, so the
+bridge's next connection isn't left queued behind it. Earlier versions wait
+on the dead socket for ever, which is one more reason to use the latest.
 
 ## BBC Micro
 
@@ -346,9 +328,5 @@ commit plus the
 [Pico SDK 2.3.1 release](https://github.com/raspberrypi/pico-sdk/tree/2.3.1)
 and its submodules.
 
-Two exceptions:
-
-* `pico_sdk_import.cmake` is copied unchanged from the Pico SDK and keeps
-  its BSD-3-Clause licence.
-* `server/papyrium-raw-tcp-keepalive.patch` is a change to Papyrium, offered
-  under Papyrium's own licence (MIT) so that it can be merged upstream.
+One exception: `pico_sdk_import.cmake` is copied unchanged from the Pico SDK
+and keeps its BSD-3-Clause licence.
